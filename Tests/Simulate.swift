@@ -102,8 +102,8 @@ let speech: [Float] = { _ = sh("say -o /tmp/cptest-build/speech.aiff 'Explain wh
 func has(_ s: String, _ words: [String]) -> Bool { words.contains { s.range(of: $0, options: .caseInsensitive) != nil } }
 func promptEmpty(_ a: String) -> Bool { !screen(a).contains("cpzz") }
 
-// Escape out of any picker (View = Esc) and clear the prompt.
-func reset(_ a: String) { tap(["View"], settle: 0.6); tap(["View"], settle: 0.6); clearPrompt() }
+// Escape out of any picker (View = Esc) and clear the prompt. One Esc only: a quick double Esc opens Claude Code's Rewind.
+func reset(_ a: String) { tap(["View"], settle: 1.2); clearPrompt() }
 
 // MARK: setup – one Terminal window, one tab per agent
 
