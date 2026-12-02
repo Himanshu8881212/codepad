@@ -82,6 +82,20 @@ struct CoreTests {
         check(Agent.named("nope").id == "claude", "fallback agent")
         check(PadStyle.playstation.name("A") == "✕" && PadStyle.xbox.name("L1") == "LB", "pad names")
 
+        // Custom bindings: key names round-trip, profiles validate, bad input is rejected by name.
+        check(KeyNames.parse("ctrl+x ctrl+s") == [Stroke(code: Key.x, mods: .ctrl), Stroke(code: Key.s, mods: .ctrl)], "key chords")
+        check(KeyNames.parse("Shift+Tab") == [Stroke(code: Key.tab, mods: .shift)] && KeyNames.parse("escape") == [Stroke(code: Key.escape)], "aliases")
+        check(KeyNames.parse("ctrl+") == nil && KeyNames.parse("hyper+o") == nil && KeyNames.parse("") == nil, "bad keys")
+        for a in Agent.all { for (_, send) in a.map { check(Bind(send).send == send, "\(a.id) default round-trips \(send.label)") } }
+        check(Bind(command: "/review").send == .command("/review") && Bind(text: "/goal ").send == .prefix("/goal "), "bind kinds")
+        check(Bind(command: "/a", keys: "esc").send == nil && Bind().send == nil, "exactly one kind")
+        let prof = Profile(name: "Mine", agents: ["claude": ["X": Bind(command: "/review"), "LB": Bind(keys: "ctrl+o")]])
+        check((try? Profile.load(prof.data())) == prof, "profile round-trip")
+        check((try? Profile.load(Data(#"{"codepad":1,"name":"x","agents":{"claude":{"Z":{"command":"/a"}}}}"#.utf8))) == nil, "unknown button rejected")
+        check((try? Profile.load(Data(#"{"codepad":1,"name":"x","agents":{"vim":{}}}"#.utf8))) == nil, "unknown agent rejected")
+        check((try? Profile.load(Data(#"{"hello":1}"#.utf8))) == nil, "not a profile")
+        check(Set(Slot.all.map(\.id)).count == Slot.all.count && Slot.all.allSatisfy { s in Agent.claude.map[s.action] != nil }, "slots")
+
         print("PASS: \(n) assertions")
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 import GameController
 import ServiceManagement
 import AVFoundation
+import UniformTypeIdentifiers
 
 final class AppModel: ObservableObject {
     enum Panel: Equatable { case commands, confirm(String, Send) }
@@ -30,6 +31,13 @@ final class AppModel: ObservableObject {
     @Published var onboarded = UserDefaults.standard.bool(forKey: "onboarded2") {
         didSet { UserDefaults.standard.set(onboarded, forKey: "onboarded2") }
     }
+    /// Per agent, the buttons the user remapped (slot id → binding). Everything else uses the agent's defaults.
+    @Published var custom: [String: [String: Bind]] = AppModel.loadCustom() {
+        didSet { UserDefaults.standard.set(Profile(name: "Mine", agents: custom).data(), forKey: "bindings") }
+    }
+    @Published var editAgentID = "claude"   // agent shown in the mapping editor
+    @Published var editorMessage: String?
+    var openEditor: (() -> Void)?
     var onChange: (() -> Void)?
     var preferred: Agent { Agent.named(agentID) }
     var agent: Agent { frontAgent ?? preferred }
@@ -167,8 +175,8 @@ final class AppModel: ObservableObject {
             case .tabLeft: voice.cancel(); keyboard.press(Key.prevTab)
             case .tabRight: voice.cancel(); keyboard.press(Key.nextTab)
             case .closeTab: voice.cancel(); suppressB = true; b.reset(); keyboard.press(Key.w, .cmd)
-            case .resume: perform(.resume)
-            case .newSession: perform(.newChat)
+            case .resume: fire(Slot.named("left")!)
+            case .newSession: fire(Slot.named("right")!)
             case .waitForDictation: note("Finish speaking first · tap \(style.name("L2")) to stop")
             }
         }
@@ -177,9 +185,9 @@ final class AppModel: ObservableObject {
         if down.contains("View") && !trigger { interrupt() }
         guard !trigger, !bHeld else { return }
 
-        let table: [String: Action] = ["X": .model, "Y": .thinking, "L1": .goal, "R1": .loop, "R2": .steer, "L3": .usage, "R3": .side, "D-pad ↑": .plan, "D-pad ↓": .mode]
         for name in down.sorted() {
-            if name == "A" { submit() } else if let action = table[name] { perform(action) }
+            if name == "A" { submit() }
+            else if let slot = Slot.forButton(name), slot.id != "left", slot.id != "right" { fire(slot) }   // ← → come through the L2 chord
         }
         if let d = leftAxis.update(x: s.lx, y: s.ly, now: t), !flow.held { keyboard.press(Key.arrow(d)) }
         if let d = rightAxis.update(x: s.rx, y: s.ry, now: t, repeats: false), !flow.held {
@@ -242,6 +250,46 @@ final class AppModel: ObservableObject {
                 self.submitAfterVoice = false
             }
         }
+    }
+
+    /// A remappable button: the user's binding for this agent if there is one, otherwise the default action.
+    private func fire(_ slot: Slot) {
+        guard let send = custom[agent.id]?[slot.id]?.send else { perform(slot.action); return }
+        guard voiceIdle else { note("Finish speaking first"); return }
+        deliver(send); note(send.label)
+    }
+
+    // MARK: Custom mappings
+
+    func binding(_ slot: Slot, for agent: Agent) -> Bind? { custom[agent.id]?[slot.id] ?? agent.map[slot.action].map(Bind.init) }
+    func isCustom(_ slot: Slot, for agent: Agent) -> Bool { custom[agent.id]?[slot.id] != nil }
+    /// Stores a binding; one identical to the default (or empty) removes the override.
+    func setBinding(_ bind: Bind?, _ slot: Slot, for agent: Agent) {
+        var binds = custom[agent.id] ?? [:]
+        let isDefault = bind == agent.map[slot.action].map(Bind.init) || (bind?.command ?? bind?.text ?? bind?.keys ?? "").isEmpty
+        binds[slot.id] = isDefault ? nil : bind
+        custom[agent.id] = binds.isEmpty ? nil : binds
+    }
+    private static func loadCustom() -> [String: [String: Bind]] {
+        guard let d = UserDefaults.standard.data(forKey: "bindings"), let p = try? Profile.load(d) else { return [:] }
+        return p.agents
+    }
+
+    func exportProfile() {
+        let panel = NSSavePanel(); panel.nameFieldStringValue = "My CodePad profile.codepad.json"; panel.allowedContentTypes = [.json]
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let name = url.deletingPathExtension().deletingPathExtension().lastPathComponent
+        do { try Profile(name: name, agents: custom).data().write(to: url); editorMessage = "Saved “\(name)”" }
+        catch { editorMessage = "Export failed: \(error.localizedDescription)" }
+    }
+    /// Replaces the current mappings with a profile's. Returns an error message, or nil on success.
+    @discardableResult func importProfile() -> String? {
+        let panel = NSOpenPanel(); panel.allowedContentTypes = [.json]; panel.allowsMultipleSelection = false
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        do { let p = try Profile.load(try Data(contentsOf: url)); custom = p.agents; editorMessage = "Imported “\(p.name)”"; return nil }
+        catch { let m = error.localizedDescription; editorMessage = m; return m }
     }
 
     func perform(_ action: Action) {

@@ -178,8 +178,9 @@ struct MenuBarView: View {
                     .contentShape(Rectangle())
             }.buttonStyle(.plain).noFocusRing()
             if model.showControls {
-                ScrollView { Mapping(agent: model.agent, style: model.style).padding(14) }
+                ScrollView { Mapping(model: model, agent: model.agent).padding(14) }
                     .frame(height: 300).glass(16)
+                Button("Customize controls…") { model.editAgentID = model.agent.id; model.openEditor?() }.glassButton().controlSize(.small)
             }
 
             Toggle(isOn: $model.keepAwake) {
@@ -231,41 +232,95 @@ struct MenuBarView: View {
 }
 
 struct Mapping: View {
-    let agent: Agent; let style: PadStyle
+    @ObservedObject var model: AppModel
+    let agent: Agent
     var body: some View {
-        let n = style.name
-        let rows: [(String, String, String?)] = [
+        let n = model.style.name
+        var rows: [(String, String, String?)] = [
             (n("A"), "Submit (waits for the transcript)", "↩"),
             (n("B"), "Delete word · hold to keep deleting", "⌃W"),
             (n("View"), "Stop the agent", "esc"),
-            (n("L2"), "Hold to talk · ×2 hands-free", "🎙"),
-            (n("X"), Action.model.title, agent.map[.model]?.label),
-            (n("Y"), Action.thinking.title, agent.map[.thinking]?.label),
-            ("↑", Action.plan.title, agent.map[.plan]?.label),
-            ("↓", Action.mode.title, agent.map[.mode]?.label),
-            ("←", Action.resume.title, agent.map[.resume]?.label),
-            ("→", Action.newChat.title, agent.map[.newChat]?.label),
-            (n("R2"), Action.steer.title, agent.map[.steer]?.label),
-            (n("L1"), Action.goal.title, agent.map[.goal]?.label),
-            (n("R1"), Action.loop.title, agent.map[.loop]?.label),
-            (n("R3"), Action.side.title, agent.map[.side]?.label),
-            (n("L3"), Action.usage.title, agent.map[.usage]?.label),
-            ("Right stick", "Scroll · ← diff · → details", nil),
-            ("Left stick", "Arrow keys", nil),
-            ("\(n("L2")) + ←/→", "Switch tab", "⌃⇥ / ⌃⇧⇥"),
-            ("\(n("L2")) + \(n("B"))", "Close tab", "⌘W"),
-            (n("Menu"), "Tap: more · hold: new \(agent.name)", nil)]
-        VStack(alignment: .leading, spacing: 9) {
+            (n("L2"), "Hold to talk · ×2 hands-free", "🎙")]
+        for slot in Slot.all {
+            let send = model.binding(slot, for: agent)?.send
+            rows.append((slot.button.hasPrefix("D-pad") ? String(slot.button.suffix(1)) : n(slot.button),
+                         model.isCustom(slot, for: agent) ? "Custom" : slot.action.title, send?.label))
+        }
+        rows += [("Right stick", "Scroll · ← diff · → details", nil), ("Left stick", "Arrow keys", nil),
+                 ("\(n("L2")) + ←/→", "Switch tab", "⌃⇥ / ⌃⇧⇥"), ("\(n("L2")) + \(n("B"))", "Close tab", "⌘W"),
+                 (n("Menu"), "Tap: more · hold: new \(agent.name)", nil)]
+        return VStack(alignment: .leading, spacing: 9) {
             Text(agent.name.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(1.2).foregroundStyle(.secondary)
             ForEach(rows.indices, id: \.self) { i in
-                let r = rows[i], unavailable = r.2 == nil && i >= 3 && i <= 13
+                let r = rows[i], unavailable = r.2 == nil && i >= 4 && i < 4 + Slot.all.count
                 HStack(spacing: 12) {
                     Keycap(text: r.0).frame(width: 84, alignment: .leading)
                     Text(r.1).font(.system(size: 12))
                     Spacer(minLength: 4)
-                    Text(unavailable ? "—" : r.2 ?? "").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                    Text(unavailable ? "—" : r.2 ?? "").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
                 }.opacity(unavailable ? 0.4 : 1)
             }
+        }
+    }
+}
+
+// MARK: - Mapping editor
+
+enum BindKind: String, CaseIterable { case command = "Command", text = "Text", keys = "Keys" }
+
+struct MappingEditor: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        let agent = Agent.named(model.editAgentID)
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34)
+                Text("Customize controls").font(.system(size: 22, weight: .bold, design: .rounded))
+            }.padding(.top, 22)
+            Text("**Command** is typed then sent (/review, /my-skill). **Text** is typed and left for your voice (/goal ). **Keys** is a shortcut (ctrl+o, shift+tab, esc).")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Picker("Agent", selection: $model.editAgentID) { ForEach(Agent.all) { Text($0.name).tag($0.id) } }
+                .pickerStyle(.segmented).labelsHidden()
+
+            ScrollView {
+                VStack(spacing: 6) { ForEach(Slot.all) { row($0, agent) } }.padding(12)
+            }.glass(16)
+
+            if let m = model.editorMessage { Text(m).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
+            HStack {
+                Button("Import…") { model.importProfile() }.glassButton().noFocusRing()
+                Button("Export…") { model.exportProfile() }.glassButton()
+                Spacer()
+                Button("Reset \(agent.name)") { model.custom[agent.id] = nil; model.editorMessage = "\(agent.name) is back to the defaults" }
+                    .glassButton().disabled(model.custom[agent.id] == nil)
+            }
+        }
+        .padding(.horizontal, 24).padding(.bottom, 22)
+        .frame(width: 640, height: 680)
+        .background(Backdrop().ignoresSafeArea())
+    }
+
+    private func row(_ slot: Slot, _ agent: Agent) -> some View {
+        let bind = model.binding(slot, for: agent) ?? Bind(command: "")
+        let kind: BindKind = bind.keys != nil ? .keys : bind.text != nil ? .text : .command
+        let value = bind.keys ?? bind.text ?? bind.command ?? ""
+        let make = { (k: BindKind, v: String) -> Bind in k == .keys ? Bind(keys: v) : k == .text ? Bind(text: v) : Bind(command: v) }
+        let custom = model.isCustom(slot, for: agent), invalid = !value.isEmpty && bind.send == nil
+        let name = slot.button.hasPrefix("D-pad") ? String(slot.button.suffix(1)) : model.style.name(slot.button)
+        return HStack(spacing: 10) {
+            Keycap(text: name).frame(width: 46)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(custom ? "Custom" : slot.action.title).font(.system(size: 13, weight: .medium))
+                Text("Default: \(agent.map[slot.action]?.label ?? "nothing")").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }.frame(width: 190, alignment: .leading)
+            Picker("", selection: Binding(get: { kind }, set: { model.setBinding(make($0, value), slot, for: agent) })) {
+                ForEach(BindKind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.labelsHidden().frame(width: 104)
+            TextField(kind == .keys ? "ctrl+o" : "/command", text: Binding(get: { value }, set: { model.setBinding(make(kind, $0), slot, for: agent) }))
+                .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
+                .overlay(alignment: .trailing) { if invalid { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).padding(.trailing, 6).help("Unknown key name") } }
+            Button { model.setBinding(nil, slot, for: agent) } label: { Image(systemName: "arrow.uturn.backward") }
+                .buttonStyle(.borderless).help("Back to default").opacity(custom ? 1 : 0).disabled(!custom)
         }
     }
 }

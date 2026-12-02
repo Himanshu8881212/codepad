@@ -258,6 +258,11 @@ for a in agents {
     check(a, "Steer → \(agent.map[.steer]!.label) is harmless on empty prompt", !has(screen(a), ["error", "unknown command"]), screen(a))
     reset(a)
 
+    // Custom mapping: remap LB to a Text binding, check it is typed, then restore the default.
+    model.custom[a] = ["LB": Bind(text: "cpzz custom ")]
+    tap(["L1"]); check(a, "Custom mapping: LB types the user's text", screen(a).contains("cpzz custom"), screen(a))
+    model.custom[a] = nil; reset(a)
+
     // View sends Esc (interrupt) – agent stays alive.
     tap(["View"])
     check(a, "View: Esc interrupt, agent still running", sh("tmux has-session -t cp-\(a) && echo ok").contains("ok"), screen(a))
