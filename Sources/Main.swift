@@ -11,7 +11,7 @@ struct CodePadApp {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = AppModel()
-    private var item: NSStatusItem?, window: NSWindow?
+    private var item: NSStatusItem?, window: NSWindow?, editor: NSWindow?
     private let popover = NSPopover()
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -20,8 +20,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.behavior = .transient; popover.animates = true
         popover.contentViewController = NSHostingController(rootView: MenuBarView(model: model))
         model.onChange = { [weak self] in self?.refresh() }
+        model.openEditor = { [weak self] in self?.showEditor() }
         refresh()
-        if !model.onboarded { showOnboarding() } else if !model.permission { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.openPopover() } }
+        if CommandLine.arguments.contains("--customize") { showEditor() }   // open CodePad.app --args --customize
+        else if !model.onboarded { showOnboarding() } else if !model.permission { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.openPopover() } }
     }
 
     private func refresh() {
@@ -39,6 +41,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         w.isOpaque = false; w.backgroundColor = .clear; w.isReleasedWhenClosed = false
         w.contentView = NSHostingView(rootView: Onboarding(model: model)); w.center(); window = w
         NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil)
+    }
+    private func showEditor() {
+        popover.performClose(nil)
+        if editor == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 680),
+                             styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+            w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden; w.isMovableByWindowBackground = true
+            w.isOpaque = false; w.backgroundColor = .clear; w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: MappingEditor(model: model)); w.center(); editor = w
+        }
+        model.editorMessage = nil
+        NSApp.activate(ignoringOtherApps: true); editor?.makeKeyAndOrderFront(nil)
     }
     private func openPopover() {
         guard let b = item?.button else { return }
