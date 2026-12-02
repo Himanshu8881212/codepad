@@ -102,8 +102,8 @@ let speech: [Float] = { _ = sh("say -o /tmp/cptest-build/speech.aiff 'Explain wh
 func has(_ s: String, _ words: [String]) -> Bool { words.contains { s.range(of: $0, options: .caseInsensitive) != nil } }
 func promptEmpty(_ a: String) -> Bool { !screen(a).contains("cpzz") }
 
-// Escape out of any picker (View = Esc) and clear the prompt.
-func reset(_ a: String) { tap(["View"], settle: 0.6); tap(["View"], settle: 0.6); clearPrompt() }
+// Escape out of any picker (View = Esc) and clear the prompt. One Esc only: a quick double Esc opens Claude Code's Rewind.
+func reset(_ a: String) { tap(["View"], settle: 1.2); clearPrompt() }
 
 // MARK: setup – one Terminal window, one tab per agent
 
@@ -257,6 +257,11 @@ for a in agents {
     tap(rt: 1, settle: 1.0)
     check(a, "Steer → \(agent.map[.steer]!.label) is harmless on empty prompt", !has(screen(a), ["error", "unknown command"]), screen(a))
     reset(a)
+
+    // Custom mapping: remap LB to a Text binding, check it is typed, then restore the default.
+    model.custom[a] = ["LB": Bind(text: "cpzz custom ")]
+    tap(["L1"]); check(a, "Custom mapping: LB types the user's text", screen(a).contains("cpzz custom"), screen(a))
+    model.custom[a] = nil; reset(a)
 
     // View sends Esc (interrupt) – agent stays alive.
     tap(["View"])

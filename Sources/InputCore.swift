@@ -18,6 +18,18 @@ struct KeyRepeat {
     mutating func reset() { since = nil }
 }
 
+/// Controllers power off after ~15 min without input. When the pad has been idle for `every` seconds,
+/// say so, and CodePad sends a faint haptic tick, which counts as activity for the pad.
+struct KeepAwake {
+    let every: TimeInterval
+    private var last: TimeInterval = -.infinity
+    init(every: TimeInterval = 240) { self.every = every }
+    mutating func due(now: TimeInterval, lastInput: TimeInterval) -> Bool {
+        guard now - max(lastInput, last) >= every else { return false }
+        last = now; return true
+    }
+}
+
 enum Direction: String { case up, down, left, right }
 
 struct AxisLatch {
@@ -149,6 +161,111 @@ enum Key {
     static let prevTab = Stroke(code: tab, mods: [.ctrl, .shift]), nextTab = Stroke(code: tab, mods: .ctrl)
 }
 
+/// Human-writable key names for custom bindings: "ctrl+o", "shift+tab", "ctrl+x ctrl+s", "esc".
+enum KeyNames {
+    static let codes: [String: UInt16] = [
+        "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15,
+        "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26, "-": 27, "8": 28, "0": 29,
+        "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44,
+        "n": 45, "m": 46, ".": 47, "`": 50, "enter": Key.enter, "tab": Key.tab, "space": 49, "backspace": Key.backspace,
+        "esc": Key.escape, "up": Key.up, "down": Key.down, "left": Key.left, "right": Key.right, "pageup": Key.pageUp, "pagedown": Key.pageDown]
+    static let aliases: [String: String] = ["return": "enter", "escape": "esc", "delete": "backspace"]
+    static let mods: [String: Mods] = ["ctrl": .ctrl, "control": .ctrl, "shift": .shift, "cmd": .cmd, "command": .cmd, "alt": .alt, "option": .alt, "opt": .alt]
+    static func name(_ code: UInt16) -> String? { codes.first { $0.value == code }?.key }
+
+    /// "ctrl+x ctrl+s" → two strokes; nil if any part is unknown.
+    static func parse(_ text: String) -> [Stroke]? {
+        let chords = text.lowercased().split(separator: " ").map(String.init)
+        guard !chords.isEmpty else { return nil }
+        var out: [Stroke] = []
+        for chord in chords {
+            var parts = chord.split(separator: "+").map(String.init)
+            guard let keyName = parts.popLast(), let code = codes[aliases[keyName] ?? keyName] else { return nil }
+            var m: Mods = []
+            for p in parts { guard let mod = mods[p] else { return nil }; m.insert(mod) }
+            out.append(Stroke(code: code, mods: m))
+        }
+        return out
+    }
+    static func format(_ strokes: [Stroke]) -> String {
+        strokes.map { s in
+            var parts: [String] = []
+            if s.mods.contains(.ctrl) { parts.append("ctrl") }; if s.mods.contains(.alt) { parts.append("alt") }
+            if s.mods.contains(.shift) { parts.append("shift") }; if s.mods.contains(.cmd) { parts.append("cmd") }
+            return (parts + [name(s.code) ?? "?"]).joined(separator: "+")
+        }.joined(separator: " ")
+    }
+}
+
+// MARK: - Custom bindings and shareable profiles
+
+/// One button's custom action, as written in a profile file: exactly one of the three.
+struct Bind: Codable, Hashable {
+    var command: String?   // typed, then Return: "/review", "/my-skill"
+    var text: String?      // typed, no Return (you finish it by voice): "/goal "
+    var keys: String?      // shortcut: "ctrl+o", "shift+tab", "ctrl+x ctrl+s"
+
+    var send: Send? {
+        if let c = command, !c.isEmpty, text == nil, keys == nil { return .command(c) }
+        if let t = text, !t.isEmpty, command == nil, keys == nil { return .prefix(t) }
+        if let k = keys, command == nil, text == nil, let strokes = KeyNames.parse(k) { return .keys(strokes) }
+        return nil
+    }
+    init(command: String? = nil, text: String? = nil, keys: String? = nil) { self.command = command; self.text = text; self.keys = keys }
+    init(_ send: Send) {
+        switch send {
+        case .command(let c): self.init(command: c)
+        case .prefix(let t): self.init(text: t)
+        case .keys(let k): self.init(keys: KeyNames.format(k))
+        }
+    }
+}
+
+/// A button that can be remapped, and what it does out of the box.
+struct Slot: Identifiable { let id: String, button: String, action: Action }
+extension Slot {
+    static let all: [Slot] = [
+        Slot(id: "X", button: "X", action: .model), Slot(id: "Y", button: "Y", action: .thinking),
+        Slot(id: "up", button: "D-pad ↑", action: .plan), Slot(id: "down", button: "D-pad ↓", action: .mode),
+        Slot(id: "left", button: "D-pad ←", action: .resume), Slot(id: "right", button: "D-pad →", action: .newChat),
+        Slot(id: "RT", button: "R2", action: .steer), Slot(id: "LB", button: "L1", action: .goal),
+        Slot(id: "RB", button: "R1", action: .loop), Slot(id: "RS", button: "R3", action: .side), Slot(id: "LS", button: "L3", action: .usage)]
+    static func named(_ id: String) -> Slot? { all.first { $0.id == id } }
+    static func forButton(_ button: String) -> Slot? { all.first { $0.button == button } }
+}
+
+/// A shareable controller profile: per agent, the buttons that differ from the defaults.
+struct Profile: Codable, Equatable {
+    var codepad = 1
+    var name: String
+    var agents: [String: [String: Bind]]
+
+    enum ImportError: LocalizedError {
+        case notAProfile, invalid([String])
+        var errorDescription: String? {
+            switch self {
+            case .notAProfile: return "This isn't a CodePad profile."
+            case .invalid(let what): return "Can't use: " + what.joined(separator: ", ")
+            }
+        }
+    }
+    /// Decodes and checks a profile file; unknown agents or buttons and bad bindings are rejected by name.
+    static func load(_ data: Data) throws -> Profile {
+        guard let p = try? JSONDecoder().decode(Profile.self, from: data), p.codepad == 1 else { throw ImportError.notAProfile }
+        var bad: [String] = []
+        for (agent, binds) in p.agents {
+            guard Agent.all.contains(where: { $0.id == agent }) else { bad.append("agent \(agent)"); continue }
+            for (slot, bind) in binds where Slot.named(slot) == nil || bind.send == nil { bad.append("\(agent).\(slot)") }
+        }
+        if !bad.isEmpty { throw ImportError.invalid(bad.sorted()) }
+        return p
+    }
+    func data() -> Data {
+        let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return (try? e.encode(self)) ?? Data()
+    }
+}
+
 // MARK: - Agents
 
 enum Send: Hashable {
@@ -166,8 +283,9 @@ enum Send: Hashable {
         var out = ""
         if s.mods.contains(.ctrl) { out += "⌃" }; if s.mods.contains(.alt) { out += "⌥" }
         if s.mods.contains(.shift) { out += "⇧" }; if s.mods.contains(.cmd) { out += "⌘" }
-        let names: [UInt16: String] = [Key.enter: "↩", Key.tab: "⇥", Key.escape: "esc", Key.c: "C", Key.o: "O", Key.p: "P", Key.s: "S", Key.t: "T", Key.x: "X"]
-        return out + (names[s.code] ?? "?")
+        let symbols: [String: String] = ["enter": "↩", "tab": "⇥", "esc": "esc", "space": "space", "backspace": "⌫", "up": "↑", "down": "↓", "left": "←", "right": "→"]
+        let n = KeyNames.name(s.code) ?? "?"
+        return out + (symbols[n] ?? n.uppercased())
     }
 }
 
