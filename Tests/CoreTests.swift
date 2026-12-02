@@ -15,6 +15,12 @@ struct CoreTests {
         var fired = 0; for i in 0...40 { if b.update(pressed: true, now: Double(i) * 0.05) { fired += 1 } }
         check(fired > 12 && fired < 25, "ramps up while held (\(fired))")
 
+        // Keep-awake: only after `every` idle seconds, then again `every` later; any input restarts the wait.
+        var ka = KeepAwake(every: 240)
+        check(!ka.due(now: 200, lastInput: 0), "not yet"); check(ka.due(now: 240, lastInput: 0), "idle → nudge")
+        check(!ka.due(now: 300, lastInput: 0), "spaced out"); check(ka.due(now: 480, lastInput: 0), "again")
+        check(!ka.due(now: 700, lastInput: 600), "input resets"); check(ka.due(now: 840, lastInput: 600), "idle again")
+
         // Sticks and triggers.
         var axis = AxisLatch()
         check(axis.update(x: 0.2, y: 0.3, now: 0) == nil, "deadzone"); check(axis.update(x: 0.9, y: 0.89, now: 0.1) == nil, "diagonal")

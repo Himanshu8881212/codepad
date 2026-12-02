@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import GameController
+import CoreHaptics
 
 final class Keyboard {
     private let source = CGEventSource(stateID: .hidSystemState)
@@ -55,6 +56,20 @@ func padStyle(_ c: GCController?) -> PadStyle {
     if c.extendedGamepad is GCDualSenseGamepad || c.extendedGamepad is GCDualShockGamepad { return .playstation }
     let category = c.productCategory.lowercased()
     return category.contains("dualsense") || category.contains("dualshock") ? .playstation : .xbox
+}
+
+/// A barely-felt 40 ms rumble. Xbox and DualSense pads count host rumble as activity and stay awake.
+final class Nudge {
+    private var engine: CHHapticEngine?
+    private weak var owner: GCController?
+    func send(_ c: GCController) {
+        if owner !== c { engine?.stop(); engine = c.haptics?.createEngine(withLocality: .default); owner = c }
+        guard let engine else { return }
+        let tick = CHHapticEvent(eventType: .hapticContinuous, parameters: [CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.2)],
+                                 relativeTime: 0, duration: 0.04)
+        do { try engine.start(); try engine.makePlayer(with: CHHapticPattern(events: [tick], parameters: [])).start(atTime: CHHapticTimeImmediate) }
+        catch { engine.stop(); self.engine = nil; owner = nil }    // recreate on the next nudge
+    }
 }
 
 enum Front {

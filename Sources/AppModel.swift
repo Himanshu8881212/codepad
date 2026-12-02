@@ -20,6 +20,9 @@ final class AppModel: ObservableObject {
     @Published var voiceState = Voice.State.loading
     @Published var step = 0             // onboarding page
     @Published var showControls = false // popover: controls list expanded
+    @Published var keepAwake = UserDefaults.standard.object(forKey: "keepAwake") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(keepAwake, forKey: "keepAwake"); if keepAwake, let p = pad { nudge.send(p) } }   // feel it once when turned on
+    }
     @Published var loginEnabled = SMAppService.mainApp.status == .enabled
     @Published var agentID = UserDefaults.standard.string(forKey: "agent") ?? "claude" {
         didSet { UserDefaults.standard.set(agentID, forKey: "agent"); refreshFront() }
@@ -36,6 +39,7 @@ final class AppModel: ObservableObject {
     private var pad: GCController?
     private var sample: PadSample?
     private var previous: [String: Bool] = [:]
+    private var awake = KeepAwake(), nudge = Nudge(), lastInputAt: TimeInterval = 0
     private var ready = false, wasActive = false, suppressB = false
     private var b = KeyRepeat(), leftAxis = AxisLatch(), rightAxis = AxisLatch(), menu = MenuHold(), chord = TabChord()
     private var rt = TriggerGate(), lt = TriggerGate(pressAt: 0.45, releaseAt: 0.20), flow = FlowGesture()
@@ -90,12 +94,12 @@ final class AppModel: ObservableObject {
         let found = GCController.controllers().first { $0.extendedGamepad != nil }
         guard found !== pad else { return }
         pad?.extendedGamepad?.valueChangedHandler = nil
-        pad = found; sample = nil; previous = [:]; resetInput()
+        pad = found; sample = nil; previous = [:]; lastInputAt = now; resetInput()
         controller = found.map { $0.vendorName ?? "Controller" }; style = padStyle(found)
         found?.handlerQueue = .main
         found?.extendedGamepad?.valueChangedHandler = { [weak self, weak found] _, _ in
             guard let self, let found, self.pad === found, let s = readPad(found) else { return }
-            self.sample = s; self.process(s, at: self.now)
+            self.lastInputAt = self.now; self.sample = s; self.process(s, at: self.now)
         }
         onChange?()
     }
@@ -107,6 +111,7 @@ final class AppModel: ObservableObject {
             let trusted = AXIsProcessTrusted(); if trusted != permission { permission = trusted; resetInput(); onChange?() }
             if Voice.micAllowed != micAllowed { micAllowed = Voice.micAllowed }
             if pad == nil || !GCController.controllers().contains(where: { $0 === pad }) { attachController() }
+            if keepAwake, let p = pad, awake.due(now: t, lastInput: lastInputAt) { nudge.send(p) }
         }
         if t - lastFrontCheck >= 0.25 { lastFrontCheck = t; refreshFront() }   // titles change without app switches
         if let s = sample { process(s, at: t) }

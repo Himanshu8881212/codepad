@@ -31,6 +31,7 @@ Lean back, hold the trigger, say what you want, press **A**. CodePad turns a con
 - **Voice that never leaves your Mac.** Push-to-talk speech recognition with [Phonon-2](https://huggingface.co/FermionResearch/Phonon-2-CoreML) running on the Neural Engine — about 10 ms per sentence, no account, no cloud.
 - **Xbox and PlayStation.** Xbox Wireless, DualSense and DualShock; button names in the app follow your pad.
 - **Lives in your menu bar.** Click the controller icon for status, default agent and the full button map — no window in your way. Liquid Glass on macOS 26+, works on macOS 15+.
+- **Keeps your controller awake.** Pads switch themselves off after ~15 idle minutes; CodePad sends a faint buzz every few idle minutes so yours stays connected (toggle in the menu).
 - **Works in your terminal.** Terminal, iTerm2, Ghostty, WezTerm, kitty, Warp, Alacritty, VS Code, Cursor and Zed. Nothing is installed into agent configs.
 
 ## Install

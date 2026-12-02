@@ -182,6 +182,13 @@ struct MenuBarView: View {
                     .frame(height: 300).glass(16)
             }
 
+            Toggle(isOn: $model.keepAwake) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Keep controller awake").font(.system(size: 13, weight: .medium))
+                    Text("A faint buzz every few idle minutes stops it switching off.").font(.caption).foregroundStyle(.secondary)
+                }
+            }.toggleStyle(.switch).controlSize(.small)
+
             Divider().opacity(0.5)
             HStack {
                 Toggle("Open at login", isOn: Binding(get: { model.loginEnabled }, set: { model.setLogin($0) }))

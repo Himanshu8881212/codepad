@@ -18,6 +18,18 @@ struct KeyRepeat {
     mutating func reset() { since = nil }
 }
 
+/// Controllers power off after ~15 min without input. When the pad has been idle for `every` seconds,
+/// say so, and CodePad sends a faint haptic tick, which counts as activity for the pad.
+struct KeepAwake {
+    let every: TimeInterval
+    private var last: TimeInterval = -.infinity
+    init(every: TimeInterval = 240) { self.every = every }
+    mutating func due(now: TimeInterval, lastInput: TimeInterval) -> Bool {
+        guard now - max(lastInput, last) >= every else { return false }
+        last = now; return true
+    }
+}
+
 enum Direction: String { case up, down, left, right }
 
 struct AxisLatch {
