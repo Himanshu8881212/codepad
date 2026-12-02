@@ -96,6 +96,10 @@ struct CoreTests {
         check((try? Profile.load(Data(#"{"hello":1}"#.utf8))) == nil, "not a profile")
         check(Set(Slot.all.map(\.id)).count == Slot.all.count && Slot.all.allSatisfy { s in Agent.claude.map[s.action] != nil }, "slots")
 
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: "profiles")) ?? [] where f.hasSuffix(".codepad.json") {
+            check((try? Profile.load(Data(contentsOf: URL(fileURLWithPath: "profiles/" + f)))) != nil, "shared profile \(f) loads")
+        }
+
         print("PASS: \(n) assertions")
     }
 }
