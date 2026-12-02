@@ -15,6 +15,11 @@ Claude Code · Codex · OpenCode · Pi — with an Xbox or PlayStation pad and o
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-native-black)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+<a href="docs/CodePad-commercial.mp4"><img src="docs/promo-poster.jpg" width="760" alt="Watch the CodePad film"></a><br>
+<sub>▶ <a href="docs/CodePad-commercial.mp4">Watch the 38-second film</a></sub>
+
+<br><br>
+
 <img src="docs/menubar.png" width="360" alt="CodePad in the menu bar"> &nbsp; <img src="docs/onboarding.png" width="330" alt="One-step-at-a-time setup">
 
 </div>
@@ -85,6 +90,8 @@ Requires an Apple Silicon Mac with macOS 15+ and the Command Line Tools (`xcode-
   - It also speaks a sentence with `say`, runs it through Phonon-2 and checks the text appears in each agent.
   - Last run (2 Dec 2026): 107 passed, 0 failed. One check was skipped: OpenCode's ⌃T thinking cycle, which shows no change on its free model.
 
+
+The launch film lives in [`promo/`](promo) as a Remotion project.
 
 ## Contributing
 Branches: `develop` → `test` → `main` (production).
