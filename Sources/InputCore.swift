@@ -1,0 +1,272 @@
+import Foundation
+
+// Pure gesture + agent logic. No AppKit, so Tests/CoreTests.swift compiles it unchanged.
+
+// MARK: - Gestures
+
+/// B: press deletes a word; keep holding to keep deleting (faster after a second). Nothing else lives on B,
+/// so a fumbled double or triple tap only ever costs a word or three.
+struct KeyRepeat {
+    let delay: TimeInterval = 0.4, slow: TimeInterval = 0.12, fast: TimeInterval = 0.05, rampAfter: TimeInterval = 1.4
+    private var since: TimeInterval?, next: TimeInterval = 0
+    mutating func update(pressed: Bool, now: TimeInterval) -> Bool {
+        guard pressed else { since = nil; return false }
+        guard let start = since else { since = now; next = now + delay; return true }
+        guard now >= next else { return false }
+        next = now + (now - start >= rampAfter ? fast : slow); return true
+    }
+    mutating func reset() { since = nil }
+}
+
+enum Direction: String { case up, down, left, right }
+
+struct AxisLatch {
+    private(set) var direction: Direction?
+    private var repeatAt: TimeInterval = 0
+    mutating func update(x: Float, y: Float, now: TimeInterval, repeats: Bool = true) -> Direction? {
+        let m = max(abs(x), abs(y))
+        if m <= 0.33 { direction = nil; return nil }
+        guard m >= 0.70, abs(abs(x) - abs(y)) >= 0.15 else { return nil }
+        let next: Direction = abs(x) > abs(y) ? (x > 0 ? .right : .left) : (y > 0 ? .up : .down)
+        if let current = direction {
+            guard current == next, repeats, now >= repeatAt else { return nil }
+            repeatAt = now + 0.14; return current
+        }
+        direction = next; repeatAt = now + 0.34; return next
+    }
+    mutating func reset() { self = AxisLatch() }
+}
+
+struct TriggerGate {
+    let pressAt: Float, releaseAt: Float
+    private(set) var pressed = false
+    init(pressAt: Float = 0.60, releaseAt: Float = 0.25) { self.pressAt = pressAt; self.releaseAt = releaseAt }
+    mutating func sample(_ v: Float) -> Bool {
+        if pressed { if v < releaseAt { pressed = false } } else if v >= pressAt { pressed = true }
+        return pressed
+    }
+    mutating func reset() { pressed = false }
+}
+
+/// Push-to-talk on L2: hold to talk; double-tap for hands-free, tap again to stop.
+struct FlowGesture {
+    private(set) var held = false, handsFree = false
+    private var pressedAt: TimeInterval = 0, lastShort: TimeInterval?, stopping = false
+    mutating func press(_ now: TimeInterval) {
+        guard !held else { return }; held = true; pressedAt = now
+        if handsFree { handsFree = false; lastShort = nil; stopping = true }
+        else if let last = lastShort, now - last < 0.50 { handsFree = true; lastShort = nil }
+    }
+    mutating func release(_ now: TimeInterval) {
+        guard held else { return }; held = false
+        lastShort = (!handsFree && !stopping && now - pressedAt < 0.50) ? pressedAt : nil
+        stopping = false
+    }
+    mutating func reset() { self = FlowGesture() }
+}
+
+enum MenuAction: Equatable { case tap, launch }
+struct MenuHold {
+    let holdSeconds: TimeInterval = 1.5
+    private var downAt: TimeInterval?, fired = false
+    mutating func update(pressed: Bool, now: TimeInterval) -> MenuAction? {
+        if pressed {
+            guard let began = downAt else { downAt = now; fired = false; return nil }
+            if !fired, now - began >= holdSeconds { fired = true; return .launch }
+            return nil
+        }
+        guard let began = downAt else { return nil }
+        defer { reset() }
+        return fired ? nil : now - began >= holdSeconds ? .launch : .tap
+    }
+    mutating func reset() { downAt = nil; fired = false }
+}
+
+/// L2 + D-pad ←/→ switches tabs, L2 + B closes one. A short grace window keeps a
+/// plain L2 hold for dictation and a plain D-pad press for its own action.
+enum TabInputAction: Equatable { case voiceDown, voiceUp, voiceTap, tabLeft, tabRight, closeTab, resume, newSession, waitForDictation }
+struct TabChord {
+    let grace: TimeInterval = 0.24
+    private enum Mode { case idle, pending, dictating, switching }
+    private var mode = Mode.idle
+    private var ltWas = false, leftWas = false, rightWas = false, backWas = false
+    private var started: TimeInterval = 0, queued: Direction?, deadline: TimeInterval = 0
+
+    mutating func update(lt: Bool, left: Bool, right: Bool, back: Bool = false, handsFree: Bool, now: TimeInterval) -> [TabInputAction] {
+        var out: [TabInputAction] = []
+        let ltDown = lt && !ltWas, ltUp = !lt && ltWas
+        let leftDown = left && !leftWas, rightDown = right && !rightWas, backDown = back && !backWas
+        ltWas = lt; leftWas = left; rightWas = right; backWas = back
+        func tab(_ d: Direction) -> TabInputAction { d == .left ? .tabLeft : .tabRight }
+        if ltDown {
+            started = now
+            if handsFree { queued = nil; mode = .dictating; out.append(.voiceDown) }   // tap L2 stops hands-free
+            else if back { queued = nil; mode = .switching; out.append(.closeTab) }
+            else if let d = queued, now <= deadline { queued = nil; mode = .switching; out.append(tab(d)) }
+            else { queued = nil; mode = .pending }
+        }
+        if backDown && lt && !ltDown {
+            if handsFree { out.append(.waitForDictation) }
+            else { if mode == .dictating { out.append(.voiceUp) }; mode = .switching; queued = nil; out.append(.closeTab) }
+        }
+        if leftDown != rightDown && !(lt && back) {
+            let d: Direction = leftDown ? .left : .right
+            if handsFree { out.append(.waitForDictation) }
+            else if lt { if mode == .dictating { out.append(.voiceUp) }; mode = .switching; queued = nil; out.append(tab(d)) }
+            else { queued = d; deadline = now + grace }
+        }
+        if lt, mode == .pending, now - started >= grace { mode = .dictating; out.append(.voiceDown) }
+        if ltUp {
+            if mode == .dictating { out.append(.voiceUp) } else if mode == .pending { out.append(.voiceTap) }
+            mode = .idle
+        }
+        if !lt, let d = queued, now >= deadline || (!left && !right) {
+            queued = nil
+            if !handsFree { out.append(d == .left ? .resume : .newSession) }
+        }
+        return out
+    }
+    mutating func reset() { self = TabChord() }
+}
+
+// MARK: - Keys
+
+struct Mods: OptionSet, Hashable { let rawValue: Int
+    static let ctrl = Mods(rawValue: 1), shift = Mods(rawValue: 2), cmd = Mods(rawValue: 4), alt = Mods(rawValue: 8) }
+struct Stroke: Hashable { let code: UInt16; var mods: Mods = [] }
+enum Key {
+    static let enter: UInt16 = 36, escape: UInt16 = 53, backspace: UInt16 = 51, tab: UInt16 = 48
+    static let up: UInt16 = 126, down: UInt16 = 125, left: UInt16 = 123, right: UInt16 = 124
+    static let pageUp: UInt16 = 116, pageDown: UInt16 = 121
+    static let c: UInt16 = 8, e: UInt16 = 14, k: UInt16 = 40, o: UInt16 = 31, p: UInt16 = 35, s: UInt16 = 1
+    static let t: UInt16 = 17, u: UInt16 = 32, w: UInt16 = 13, x: UInt16 = 7
+    static func arrow(_ d: Direction) -> UInt16 { switch d { case .up: return up; case .down: return down; case .left: return left; case .right: return right } }
+    // Readline editing: works in all four agents' prompt editors.
+    static let deleteWord = Stroke(code: w, mods: .ctrl)   // ⌃W: every agent's readline-style word rubout
+    static let clearDraft: [Stroke] = [Stroke(code: e, mods: .ctrl)] + Array(repeating: Stroke(code: u, mods: .ctrl), count: 16) + Array(repeating: Stroke(code: k, mods: .ctrl), count: 16)
+    // ⌃⇥ / ⌃⇧⇥ switch tabs in Terminal, iTerm2, Ghostty, WezTerm, kitty, Warp and editors.
+    // (Terminal ignores a synthetic ⌘⇧], verified end to end.)
+    static let prevTab = Stroke(code: tab, mods: [.ctrl, .shift]), nextTab = Stroke(code: tab, mods: .ctrl)
+}
+
+// MARK: - Agents
+
+enum Send: Hashable {
+    case command(String)   // type it, then Return
+    case prefix(String)    // type it and wait for dictation
+    case keys([Stroke])
+    var label: String {
+        switch self {
+        case .command(let s): return s
+        case .prefix(let s): return s.trimmingCharacters(in: .whitespaces) + " …"
+        case .keys(let k): return k.map(Self.name).joined(separator: " ")
+        }
+    }
+    private static func name(_ s: Stroke) -> String {
+        var out = ""
+        if s.mods.contains(.ctrl) { out += "⌃" }; if s.mods.contains(.alt) { out += "⌥" }
+        if s.mods.contains(.shift) { out += "⇧" }; if s.mods.contains(.cmd) { out += "⌘" }
+        let names: [UInt16: String] = [Key.enter: "↩", Key.tab: "⇥", Key.escape: "esc", Key.c: "C", Key.o: "O", Key.p: "P", Key.s: "S", Key.t: "T", Key.x: "X"]
+        return out + (names[s.code] ?? "?")
+    }
+}
+
+enum Action: String, CaseIterable {
+    case model, thinking, plan, mode, resume, newChat, usage, diff, details, goal, loop, side, steer
+    var title: String {
+        switch self {
+        case .model: return "Model"; case .thinking: return "Thinking / effort"; case .plan: return "Plan"
+        case .mode: return "Mode & permissions"; case .resume: return "Resume session"; case .newChat: return "New chat"
+        case .usage: return "Usage"; case .diff: return "Diff"; case .details: return "Expand details"
+        case .goal: return "Goal"; case .loop: return "Loop"; case .side: return "Side question"; case .steer: return "Steer"
+        }
+    }
+}
+
+struct MenuEntry: Hashable { let title: String; let send: Send }
+
+struct Agent: Identifiable, Hashable {
+    let id: String, name: String, launch: String
+    let map: [Action: Send]
+    let menu: [MenuEntry]
+
+    static func == (a: Agent, b: Agent) -> Bool { a.id == b.id }
+    func hash(into h: inout Hasher) { h.combine(id) }
+
+    private static func cmd(_ s: String) -> Send { .command(s) }
+    private static func keys(_ s: Stroke...) -> Send { .keys(s) }
+    private static let enter = Stroke(code: Key.enter), shiftTab = Stroke(code: Key.tab, mods: .shift)
+
+    static let claude = Agent(id: "claude", name: "Claude Code", launch: "claude", map: [
+        .model: cmd("/model"), .thinking: cmd("/effort"), .plan: cmd("/plan"), .mode: keys(shiftTab),
+        .resume: cmd("/resume"), .newChat: cmd("/clear"), .usage: cmd("/usage"), .diff: cmd("/diff"),
+        .details: keys(Stroke(code: Key.o, mods: .ctrl)), .goal: .prefix("/goal "), .loop: .prefix("/loop "),
+        .side: .prefix("/btw "), .steer: keys(Stroke(code: Key.x, mods: .ctrl), Stroke(code: Key.s, mods: .ctrl))],
+        menu: [.init(title: "Rewind", send: cmd("/rewind")), .init(title: "Compact", send: cmd("/compact")),
+               .init(title: "Context", send: cmd("/context")), .init(title: "Status", send: cmd("/status")),
+               .init(title: "Copy response", send: cmd("/copy")), .init(title: "Rename", send: .prefix("/rename ")),
+               .init(title: "Permissions", send: cmd("/permissions")), .init(title: "Help", send: cmd("/help"))])
+
+    static let codex = Agent(id: "codex", name: "Codex", launch: "codex", map: [
+        .model: cmd("/model"), .thinking: cmd("/model"), .plan: cmd("/plan"), .mode: cmd("/permissions"),
+        // no .diff: Codex's /diff pager only closes with "q", which a controller can't send safely
+        .resume: cmd("/resume"), .newChat: cmd("/new"), .usage: cmd("/usage"),
+        .goal: .prefix("/goal "), .side: .prefix("/side "), .steer: keys(enter)],
+        menu: [.init(title: "Compact", send: cmd("/compact")), .init(title: "Status", send: cmd("/status")),
+               .init(title: "Review changes", send: cmd("/review")), .init(title: "Copy response", send: cmd("/copy")),
+               .init(title: "Fork chat", send: cmd("/fork")), .init(title: "Recap", send: cmd("/recap")),
+               .init(title: "Rename", send: .prefix("/rename ")), .init(title: "Generate AGENTS.md", send: cmd("/init"))])
+
+    static let opencode = Agent(id: "opencode", name: "OpenCode", launch: "opencode", map: [
+        .model: cmd("/models"), .thinking: keys(Stroke(code: Key.t, mods: .ctrl)), .plan: keys(Stroke(code: Key.tab)),
+        .mode: cmd("/agents"), .resume: cmd("/sessions"), .newChat: cmd("/new"),
+        .side: .prefix("/btw "), .steer: keys(enter)],
+        menu: [.init(title: "Undo", send: cmd("/undo")), .init(title: "Redo", send: cmd("/redo")),
+               .init(title: "Compact", send: keys(Stroke(code: Key.x, mods: .ctrl), Stroke(code: Key.c))),
+               .init(title: "Agents", send: cmd("/agents")), .init(title: "Open in editor", send: cmd("/editor")),
+               .init(title: "Command palette", send: keys(Stroke(code: Key.p, mods: .ctrl)))])
+
+    static let pi = Agent(id: "pi", name: "Pi", launch: "pi", map: [
+        .model: cmd("/model"), .thinking: keys(shiftTab), .mode: cmd("/settings"), .resume: cmd("/resume"),
+        .newChat: cmd("/new"), .usage: cmd("/session"), .details: keys(Stroke(code: Key.o, mods: .ctrl)), .steer: keys(enter)],
+        menu: [.init(title: "Compact", send: cmd("/compact")), .init(title: "Session tree", send: cmd("/tree")),
+               .init(title: "Fork", send: cmd("/fork")), .init(title: "Copy response", send: cmd("/copy")),
+               .init(title: "Session info", send: cmd("/session")), .init(title: "Rename", send: .prefix("/name ")),
+               .init(title: "Hotkeys", send: cmd("/hotkeys")), .init(title: "Reload", send: cmd("/reload"))])
+
+    static let all = [claude, codex, opencode, pi]
+    static func named(_ id: String) -> Agent { all.first { $0.id == id } ?? claude }
+
+    /// Which agent a terminal window title shows. Agents set the title or the
+    /// terminal shows the running process name; nil means "use the default".
+    static func detect(title: String) -> Agent? {
+        let t = title.lowercased()
+        if t.contains("π") { return pi }
+        for (agent, word) in [(opencode, "opencode"), (codex, "codex"), (claude, "claude"), (pi, "pi")] {
+            if t.range(of: "(^|[^a-z0-9.])\(word)($|[^a-z0-9.])", options: .regularExpression) != nil { return agent }
+        }
+        return nil
+    }
+}
+
+// MARK: - Controller layouts
+
+enum PadStyle { case xbox, playstation
+    /// Display names for the logical buttons (Apple maps both pads to the same elements).
+    func name(_ button: String) -> String {
+        guard self == .playstation else {
+            return ["L1": "LB", "R1": "RB", "L2": "LT", "R2": "RT", "L3": "LS", "R3": "RS", "Menu": "☰", "View": "⧉"][button] ?? button
+        }
+        return ["A": "✕", "B": "○", "X": "□", "Y": "△", "Menu": "Options", "View": "Create"][button] ?? button
+    }
+}
+
+// MARK: - Terminals
+
+enum Terminals {
+    /// Apps that open a new shell tab on ⌘T.
+    static let tabbed: Set<String> = ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "com.github.wez.wezterm",
+                                      "net.kovidgoyal.kitty", "dev.warp.Warp-Stable"]
+    /// Also accept input in editors with an integrated terminal.
+    static let all: Set<String> = tabbed.union(["org.alacritty", "com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92", "dev.zed.Zed"])
+}

@@ -1,0 +1,103 @@
+<div align="center">
+
+<img src="docs/icon.png" width="160" alt="CodePad icon">
+
+# CodePad
+
+**Drive your coding agent from a game controller.**<br>
+Claude Code · Codex · OpenCode · Pi — with an Xbox or PlayStation pad and on-device voice.
+
+[![Download](https://img.shields.io/badge/Download-CodePad.dmg-0A84FF?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Himanshu8881212/codepad/releases/latest/download/CodePad.dmg)
+
+[![CI](https://github.com/Himanshu8881212/codepad/actions/workflows/ci.yml/badge.svg)](https://github.com/Himanshu8881212/codepad/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Himanshu8881212/codepad?color=0A84FF)](https://github.com/Himanshu8881212/codepad/releases)
+![macOS 15+](https://img.shields.io/badge/macOS-15%2B-black?logo=apple)
+![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-native-black)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+<img src="docs/onboarding.png" width="380" alt="Setup screen"> &nbsp; <img src="docs/home.png" width="380" alt="Main window">
+
+</div>
+
+## Why
+Lean back, hold the trigger, say what you want, press **A**. CodePad turns a controller into a full remote for terminal coding agents: switch models, toggle plan mode, resume sessions, flip tabs, interrupt, and dictate prompts — without touching the keyboard.
+
+- **Four agents, one controller.** Claude Code, Codex, OpenCode and Pi, each with its own native commands. CodePad reads which agent is in front from the terminal window title.
+- **Voice that never leaves your Mac.** Push-to-talk speech recognition with [Phonon-2](https://huggingface.co/FermionResearch/Phonon-2-CoreML) running on the Neural Engine — about 10 ms per sentence, no account, no cloud.
+- **Xbox and PlayStation.** Xbox Wireless, DualSense and DualShock; button names in the app follow your pad.
+- **Menu-bar app, one-screen setup.** Liquid Glass on macOS 26, works on macOS 15+.
+- **Works in your terminal.** Terminal, iTerm2, Ghostty, WezTerm, kitty, Warp, Alacritty, VS Code, Cursor and Zed. Nothing is installed into agent configs.
+
+## Install
+1. [Download **CodePad.dmg**](https://github.com/Himanshu8881212/codepad/releases/latest/download/CodePad.dmg) and drag CodePad into **Applications**.
+2. Open it. CodePad isn't notarized by Apple (that costs $99/year), so macOS blocks the first launch:
+   open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+   <br><sub>Or in Terminal: <code>xattr -dr com.apple.quarantine /Applications/CodePad.app</code></sub>
+3. Follow the one-screen setup: pick your agent, allow **Keyboard** (Accessibility) and **Microphone**, connect your controller.
+
+The first launch prepares the voice model for the Neural Engine (about a minute, once). Requires an Apple Silicon Mac with macOS 15 or later.
+
+> After updating to a new version, macOS may ask you to allow Keyboard access again, because each build is signed locally.
+
+## Controls
+ (Xbox name / PlayStation name)
+| Button | Action |
+|---|---|
+| A / ✕ | Submit |
+| B / ○ | Delete a word (⌃W) · hold to keep deleting |
+| View ⧉ / Create | Stop the agent (Esc) |
+| LT / L2 | Hold to talk · double-tap for hands-free |
+| X / □ · Y / △ | Model · thinking/effort |
+| D-pad ↑ ↓ ← → | Plan · mode/permissions · resume · new chat (asks first) |
+| RT / R2 | Steer |
+| LB / L1 · RB / R1 · RS / R3 | /goal · /loop · side question (where the agent supports it) |
+| LS / L3 | Usage |
+| Left stick | Arrow keys |
+| Right stick | ↑↓ scroll · ← diff · → expand details |
+| LT/L2 + ← → | Previous/next tab (⌃⇥ / ⌃⇧⇥) |
+| LT/L2 + B/○ | Close tab (⌘W) |
+| ☰ / Options | Tap: the agent's command menu · hold 1.5 s: start the agent in a new tab |
+
+Actions an agent doesn't have are greyed out in the app.
+
+
+### Voice
+Hold **LT / L2** and speak; release and the text is typed into the agent. Press **A** right away and it submits as soon as the text is in. Double-tap for hands-free, tap again to stop. The microphone is on only while you talk.
+
+## Privacy & security
+- **No network access.** CodePad makes no network connections — no analytics, no updates, no telemetry.
+- **Voice stays on device.** Audio is captured only while the trigger is held and transcribed locally by Phonon-2.
+- **Two permissions only:** Accessibility (to type keys into your terminal) and Microphone. It only acts when a supported terminal is the front window.
+- **Open source.** Every keystroke CodePad can send is listed in [`Sources/InputCore.swift`](Sources/InputCore.swift). Build it yourself in one command.
+
+## Build from source
+Requires an Apple Silicon Mac with macOS 15+ and the Command Line Tools (`xcode-select --install`) — no Xcode needed.
+
+    git clone https://github.com/Himanshu8881212/codepad && cd codepad
+    ./build.command     # tests, downloads the Phonon-2 weights once (314 MB, checksum-verified), builds build/CodePad.app + DMG
+
+### Tests
+- `./build.command` runs the logic tests (gestures, chords and agent mappings) before it builds.
+- `./test-e2e.command [claude codex opencode pi]` runs the end-to-end test. It sends simulated controller input through the real input code and real keystrokes, to each agent running in tmux in Apple Terminal, and checks every mapped button on screen. That includes launching each agent with a held Menu and closing its tab with L2+B.
+  - It needs tmux and the four agents installed.
+  - The terminal you run it from needs Accessibility permission.
+  - Leave the Mac alone while it runs, about 5 minutes. It only types into windows whose title contains `cptest`, and pauses whenever another window is in front.
+  - It also speaks a sentence with `say`, runs it through Phonon-2 and checks the text appears in each agent.
+  - Last run (2 Dec 2026): 107 passed, 0 failed. One check was skipped: OpenCode's ⌃T thinking cycle, which shows no change on its free model.
+
+
+## Contributing
+Branches: `develop` → `test` → `main` (production).
+
+1. Branch from `develop`, open a pull request into `develop`.
+2. Merge `develop` into `test` with a PR; CI attaches a test DMG to every run (Actions → run → Artifacts).
+3. When it's good, PR `test` into `main`. Bump `CFBundleShortVersionString` in `Info.plist` and the merge publishes a GitHub Release with the DMG automatically.
+
+Every PR runs the logic tests and a full build on a macOS runner.
+
+## Credits
+Speech recognition: **Phonon-2** by Fermion Research (weights CC BY 4.0; Swift package and decoder Apache 2.0), derived from NVIDIA Parakeet TDT 0.6B v3. Licence and NOTICE files ship inside the app at `Contents/Resources/Phonon-2/`.
+
+CodePad is an independent project, not affiliated with or endorsed by Anthropic, OpenAI, SST, Microsoft or Sony. Claude, Codex, OpenCode, Xbox, PlayStation and DualSense are trademarks of their respective owners.
+
+MIT licensed — see [LICENSE](LICENSE).

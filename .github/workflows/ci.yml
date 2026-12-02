@@ -1,0 +1,24 @@
+name: CI
+on:
+  pull_request:
+    branches: [develop, test, main]
+  push:
+    branches: [develop, test]
+  workflow_call:
+jobs:
+  build:
+    runs-on: macos-26          # macOS 26 SDK, needed for Liquid Glass
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Phonon-2 weights
+        uses: actions/cache@v4
+        with:
+          path: vendor/Phonon-2-CoreML/Phonon-2.mlpackage/Data/com.apple.CoreML/weights/weight.bin
+          key: phonon-2-${{ hashFiles('vendor/Phonon-2-CoreML/SHA256SUMS') }}
+      - name: Test and build
+        run: ./build.command
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CodePad-dmg
+          path: build/*.dmg
+          retention-days: 14
