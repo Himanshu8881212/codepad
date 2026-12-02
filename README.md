@@ -15,7 +15,12 @@ Claude Code · Codex · OpenCode · Pi — with an Xbox or PlayStation pad and o
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-native-black)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-<img src="docs/onboarding.png" width="380" alt="Setup screen"> &nbsp; <img src="docs/home.png" width="380" alt="Main window">
+<a href="docs/CodePad-commercial.mp4"><img src="docs/promo-poster.jpg" width="760" alt="Watch the CodePad film"></a><br>
+<sub>▶ <a href="docs/CodePad-commercial.mp4">Watch the 38-second film</a></sub>
+
+<br><br>
+
+<img src="docs/menubar.png" width="360" alt="CodePad in the menu bar"> &nbsp; <img src="docs/onboarding.png" width="330" alt="One-step-at-a-time setup">
 
 </div>
 
@@ -25,7 +30,9 @@ Lean back, hold the trigger, say what you want, press **A**. CodePad turns a con
 - **Four agents, one controller.** Claude Code, Codex, OpenCode and Pi, each with its own native commands. CodePad reads which agent is in front from the terminal window title.
 - **Voice that never leaves your Mac.** Push-to-talk speech recognition with [Phonon-2](https://huggingface.co/FermionResearch/Phonon-2-CoreML) running on the Neural Engine — about 10 ms per sentence, no account, no cloud.
 - **Xbox and PlayStation.** Xbox Wireless, DualSense and DualShock; button names in the app follow your pad.
-- **Menu-bar app, one-screen setup.** Liquid Glass on macOS 26, works on macOS 15+.
+- **Lives in your menu bar.** Click the controller icon for status, default agent and the full button map — no window in your way. Liquid Glass on macOS 26+, works on macOS 15+.
+- **Remap anything, share profiles.** Point any action button at your own slash command, skill, text or shortcut, per agent. Export your layout as a `.codepad.json` and import someone else's in one click.
+- **Keeps your controller awake.** Pads switch themselves off after ~15 idle minutes; CodePad sends a faint buzz every few idle minutes so yours stays connected (toggle in the menu).
 - **Works in your terminal.** Terminal, iTerm2, Ghostty, WezTerm, kitty, Warp, Alacritty, VS Code, Cursor and Zed. Nothing is installed into agent configs.
 
 ## Install
@@ -33,7 +40,7 @@ Lean back, hold the trigger, say what you want, press **A**. CodePad turns a con
 2. Open it. CodePad isn't notarized by Apple (that costs $99/year), so macOS blocks the first launch:
    open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
    <br><sub>Or in Terminal: <code>xattr -dr com.apple.quarantine /Applications/CodePad.app</code></sub>
-3. Follow the one-screen setup: pick your agent, allow **Keyboard** (Accessibility) and **Microphone**, connect your controller.
+3. Follow the four-screen setup: allow **Keyboard** (Accessibility), allow **Microphone**, connect your controller and press **A**. CodePad then lives in the menu bar.
 
 The first launch prepares the voice model for the Neural Engine (about a minute, once). Requires an Apple Silicon Mac with macOS 15 or later.
 
@@ -61,6 +68,32 @@ The first launch prepares the voice model for the Neural Engine (about a minute,
 Actions an agent doesn't have are greyed out in the app.
 
 
+### Customize and share
+Menu bar → **Controls** → **Customize controls…** Every action button (X, Y, D-pad, RT, LB, RB, LS, RS) can be remapped per agent:
+
+| Kind | What it does | Examples |
+|---|---|---|
+| Command | Typed, then sent | `/review`, `/compact`, `/my-skill` |
+| Text | Typed and left open for your voice | `/goal `, `/btw ` |
+| Keys | A shortcut | `ctrl+o`, `shift+tab`, `ctrl+x ctrl+s`, `esc` |
+
+<img src="docs/customize.png" width="520" alt="Customize controls">
+
+**Export…** saves your layout as a profile; **Import…** loads one. A profile only lists the buttons that differ from the defaults:
+
+```json
+{
+  "codepad": 1,
+  "name": "Reviewer",
+  "agents": {
+    "claude": { "LB": { "command": "/review" }, "RB": { "keys": "ctrl+o" } },
+    "codex":  { "Y":  { "command": "/compact" } }
+  }
+}
+```
+
+Buttons: `X Y up down left right RT LB RB LS RS`. Agents: `claude codex opencode pi`. Made a great one? Share it in [Discussions](https://github.com/Himanshu8881212/codepad/discussions) or add it to [`profiles/`](profiles) with a PR.
+
 ### Voice
 Hold **LT / L2** and speak; release and the text is typed into the agent. Press **A** right away and it submits as soon as the text is in. Double-tap for hands-free, tap again to stop. The microphone is on only while you talk.
 
@@ -85,6 +118,8 @@ Requires an Apple Silicon Mac with macOS 15+ and the Command Line Tools (`xcode-
   - It also speaks a sentence with `say`, runs it through Phonon-2 and checks the text appears in each agent.
   - Last run (2 Dec 2026): 107 passed, 0 failed. One check was skipped: OpenCode's ⌃T thinking cycle, which shows no change on its free model.
 
+
+The launch film lives in [`promo/`](promo) as a Remotion project.
 
 ## Contributing
 Branches: `develop` → `test` → `main` (production).

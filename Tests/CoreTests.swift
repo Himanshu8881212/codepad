@@ -15,6 +15,12 @@ struct CoreTests {
         var fired = 0; for i in 0...40 { if b.update(pressed: true, now: Double(i) * 0.05) { fired += 1 } }
         check(fired > 12 && fired < 25, "ramps up while held (\(fired))")
 
+        // Keep-awake: only after `every` idle seconds, then again `every` later; any input restarts the wait.
+        var ka = KeepAwake(every: 240)
+        check(!ka.due(now: 200, lastInput: 0), "not yet"); check(ka.due(now: 240, lastInput: 0), "idle → nudge")
+        check(!ka.due(now: 300, lastInput: 0), "spaced out"); check(ka.due(now: 480, lastInput: 0), "again")
+        check(!ka.due(now: 700, lastInput: 600), "input resets"); check(ka.due(now: 840, lastInput: 600), "idle again")
+
         // Sticks and triggers.
         var axis = AxisLatch()
         check(axis.update(x: 0.2, y: 0.3, now: 0) == nil, "deadzone"); check(axis.update(x: 0.9, y: 0.89, now: 0.1) == nil, "diagonal")
@@ -75,6 +81,24 @@ struct CoreTests {
         check(Agent.detect(title: "README — claude.md") == nil, "filename not agent")
         check(Agent.named("nope").id == "claude", "fallback agent")
         check(PadStyle.playstation.name("A") == "✕" && PadStyle.xbox.name("L1") == "LB", "pad names")
+
+        // Custom bindings: key names round-trip, profiles validate, bad input is rejected by name.
+        check(KeyNames.parse("ctrl+x ctrl+s") == [Stroke(code: Key.x, mods: .ctrl), Stroke(code: Key.s, mods: .ctrl)], "key chords")
+        check(KeyNames.parse("Shift+Tab") == [Stroke(code: Key.tab, mods: .shift)] && KeyNames.parse("escape") == [Stroke(code: Key.escape)], "aliases")
+        check(KeyNames.parse("ctrl+") == nil && KeyNames.parse("hyper+o") == nil && KeyNames.parse("") == nil, "bad keys")
+        for a in Agent.all { for (_, send) in a.map { check(Bind(send).send == send, "\(a.id) default round-trips \(send.label)") } }
+        check(Bind(command: "/review").send == .command("/review") && Bind(text: "/goal ").send == .prefix("/goal "), "bind kinds")
+        check(Bind(command: "/a", keys: "esc").send == nil && Bind().send == nil, "exactly one kind")
+        let prof = Profile(name: "Mine", agents: ["claude": ["X": Bind(command: "/review"), "LB": Bind(keys: "ctrl+o")]])
+        check((try? Profile.load(prof.data())) == prof, "profile round-trip")
+        check((try? Profile.load(Data(#"{"codepad":1,"name":"x","agents":{"claude":{"Z":{"command":"/a"}}}}"#.utf8))) == nil, "unknown button rejected")
+        check((try? Profile.load(Data(#"{"codepad":1,"name":"x","agents":{"vim":{}}}"#.utf8))) == nil, "unknown agent rejected")
+        check((try? Profile.load(Data(#"{"hello":1}"#.utf8))) == nil, "not a profile")
+        check(Set(Slot.all.map(\.id)).count == Slot.all.count && Slot.all.allSatisfy { s in Agent.claude.map[s.action] != nil }, "slots")
+
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: "profiles")) ?? [] where f.hasSuffix(".codepad.json") {
+            check((try? Profile.load(Data(contentsOf: URL(fileURLWithPath: "profiles/" + f)))) != nil, "shared profile \(f) loads")
+        }
 
         print("PASS: \(n) assertions")
     }

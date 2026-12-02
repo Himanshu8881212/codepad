@@ -1,0 +1,15 @@
+{
+  "agents" : {
+    "claude" : {
+      "LB" : { "command" : "/review" },
+      "RB" : { "command" : "/compact" },
+      "RS" : { "command" : "/context" }
+    },
+    "codex" : {
+      "LB" : { "command" : "/review" },
+      "RB" : { "command" : "/compact" }
+    }
+  },
+  "codepad" : 1,
+  "name" : "Reviewer"
+}

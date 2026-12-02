@@ -44,186 +44,283 @@ private struct Dot: View {
     var body: some View { Circle().fill(on ? Color.green : Color.secondary.opacity(0.5)).frame(width: 8, height: 8) }
 }
 
-// MARK: - Root
-
-struct RootView: View {
-    @ObservedObject var model: AppModel
-    var body: some View {
-        ZStack {
-            Backdrop().ignoresSafeArea()
-            if model.onboarded { Home(model: model) } else { Onboarding(model: model) }
-        }
-        .frame(width: 440, height: 640)
-        .animation(.smooth(duration: 0.3), value: model.onboarded)
-    }
-}
-
-// MARK: - Onboarding: one screen, three steps
+// MARK: - Onboarding: one question per screen, big targets, auto-advances
 
 struct Onboarding: View {
     @ObservedObject var model: AppModel
+    private let pages = 4
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 14) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("CodePad").font(.system(size: 28, weight: .bold, design: .rounded))
-                    Text("Drive your coding agent from a controller.").foregroundStyle(.secondary)
+        ZStack {
+            Backdrop().ignoresSafeArea()
+            LinearGradient(colors: [Color(red: 0.16, green: 0.18, blue: 0.42).opacity(0.55), Color(red: 0.05, green: 0.35, blue: 0.5).opacity(0.25)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                Group {
+                    switch model.step {
+                    case 0: welcome
+                    case 1: page("keyboard.badge.ellipsis", "Let CodePad press keys",
+                                 "It types into your terminal for you. Turn on CodePad in the list that opens.",
+                                 done: model.permission, button: "Open Settings", action: model.requestAccessibility)
+                    case 2: page("mic.fill", "Talk instead of typing",
+                                 "Hold the left trigger and speak. Voice is turned into text right on this Mac.",
+                                 done: model.micAllowed, button: "Allow Microphone", action: model.requestMic, skippable: true)
+                    default: controllerPage
+                    }
                 }
-            }.padding(.top, 14)
+                .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
+                .id(model.step)
+                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    ForEach(0..<pages, id: \.self) { i in
+                        Capsule().fill(i == model.step ? Color.primary : Color.primary.opacity(0.2)).frame(width: i == model.step ? 22 : 8, height: 8)
+                    }
+                }.padding(.bottom, 26)
+            }
+            .padding(.horizontal, 44)
+        }
+        .frame(width: 480, height: 560)
+        .animation(.smooth(duration: 0.35), value: model.step)
+        .onChange(of: model.permission) { _, on in if on && model.step == 1 { next() } }
+        .onChange(of: model.micAllowed) { _, on in if on && model.step == 2 { next() } }
+        .onChange(of: model.lastInput) { _, key in if model.step == 3 && key == model.style.name("A") { finish() } }
+    }
 
-            step(1, "Choose your agent", done: true) {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                    ForEach(Agent.all) { a in
-                        Button { model.agentID = a.id } label: {
-                            Text(a.name).font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 34)
-                        }
-                        .buttonStyle(.plain).noFocusRing()
-                        .glass(12, tint: model.agentID == a.id ? .accentColor : nil)
-                        .foregroundStyle(model.agentID == a.id ? Color.white : Color.primary)
-                    }
-                }
-            }
-            step(2, "Allow access", done: model.permission && model.micAllowed) {
-                VStack(spacing: 8) {
-                    access("Keyboard", "Type into the terminal", on: model.permission, action: model.requestAccessibility)
-                    access("Microphone", "Talk instead of typing · stays on this Mac", on: model.micAllowed, action: model.requestMic)
-                }
-            }
-            step(3, "Connect a controller", done: model.controller != nil) {
-                if let name = model.controller {
-                    Text(model.lastInput.isEmpty ? "\(name) · press any button" : "\(name) · \(model.lastInput)").foregroundStyle(.secondary)
-                } else {
-                    HStack {
-                        Text("Pair an Xbox or PlayStation controller.").font(.callout).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Bluetooth") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!) }.glassButton()
-                    }
-                }
-            }
-            Spacer(minLength: 0)
-            Toggle("Open at login", isOn: $model.loginChoice).toggleStyle(.switch)
-            Button { model.setLogin(model.loginChoice); model.onboarded = true } label: {
-                Text("Start").font(.headline).frame(maxWidth: .infinity, minHeight: 30)
-            }
-            .glassButton(prominent: true).controlSize(.large).disabled(!model.permission)
-            .keyboardShortcut(.defaultAction)
-        }
-        .padding(28)
-    }
-    private func access(_ title: String, _ detail: String, on: Bool, action: @escaping () -> Void) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .semibold))
-                Text(detail).font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            if on { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
-            else { Button("Allow", action: action).glassButton() }
+    private var welcome: some View {
+        VStack(spacing: 18) {
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 150, height: 150)
+                .shadow(color: .cyan.opacity(0.35), radius: 30, y: 10)
+            Text("CodePad").font(.system(size: 40, weight: .bold, design: .rounded))
+            Text("Code with a controller.\nClaude Code, Codex, OpenCode and Pi.").font(.title3).multilineTextAlignment(.center).foregroundStyle(.secondary)
+            big("Get Started") { next() }.padding(.top, 14)
         }
     }
-    private func step<C: View>(_ n: Int, _ title: String, done: Bool, @ViewBuilder content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                if done && n > 1 { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, .green) }
-                else { Image(systemName: "\(n).circle.fill").foregroundStyle(.white, Color.accentColor) }
-                Text(title).font(.headline)
+
+    private func page(_ symbol: String, _ title: String, _ text: String, done: Bool, button: String,
+                      action: @escaping () -> Void, skippable: Bool = false) -> some View {
+        VStack(spacing: 18) {
+            hero(done ? "checkmark" : symbol, done: done)
+            Text(title).font(.system(size: 28, weight: .bold, design: .rounded)).multilineTextAlignment(.center)
+            Text(text).font(.title3).multilineTextAlignment(.center).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
+            if done { big("Continue") { next() }.padding(.top, 10) }
+            else {
+                big(button, action: action).padding(.top, 10)
+                if skippable { Button("Not now") { next() }.buttonStyle(.plain).foregroundStyle(.secondary) }
             }
-            content()
         }
-        .padding(16).frame(maxWidth: .infinity, alignment: .leading).glass()
     }
+
+    private var controllerPage: some View {
+        let connected = model.controller != nil
+        return VStack(spacing: 18) {
+            hero("gamecontroller.fill", done: connected)
+            Text(connected ? "Press \(model.style.name("A")) to start" : "Connect your controller")
+                .font(.system(size: 28, weight: .bold, design: .rounded))
+            Text(connected ? "\(model.controller!) is ready. CodePad now lives in your menu bar."
+                           : "Xbox or PlayStation. Hold its pairing button, then choose it in Bluetooth.")
+                .font(.title3).multilineTextAlignment(.center).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if connected { big("Start") { finish() }.padding(.top, 10) }
+            else {
+                big("Open Bluetooth") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!) }.padding(.top, 10)
+                Button("Finish without a controller") { finish() }.buttonStyle(.plain).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func hero(_ symbol: String, done: Bool) -> some View {
+        Image(systemName: symbol).font(.system(size: 46, weight: .semibold))
+            .foregroundStyle(done ? Color.green : Color.accentColor)
+            .frame(width: 120, height: 120).glass(60)
+            .contentTransition(.symbolEffect(.replace))
+    }
+    private func big(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title).font(.headline).frame(width: 240, height: 34) }
+            .glassButton(prominent: true).controlSize(.extraLarge).keyboardShortcut(.defaultAction).noFocusRing()
+    }
+    private func next() { model.step = min(model.step + 1, pages - 1) }
+    private func finish() { model.setLogin(true); model.onboarded = true }
 }
 
-// MARK: - Home
+// MARK: - Menu bar popover
 
-struct Home: View {
+struct MenuBarView: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 10) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34)
-                Text("CodePad").font(.system(size: 22, weight: .bold, design: .rounded))
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 40, height: 40)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("CodePad").font(.system(size: 17, weight: .bold, design: .rounded))
+                    Text(headline).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
                 Spacer()
-                Button(model.paused ? "Resume" : "Pause") { model.setPaused(!model.paused) }.glassButton().noFocusRing()
-            }.padding(.top, 22)
-
-            VStack(alignment: .leading, spacing: 12) {
-                row(on: model.controller != nil, model.controller ?? "No controller · pair an Xbox or PS controller")
-                row(on: model.frontAgent != nil && !model.paused, model.paused ? "Paused" : model.frontAgent.map { "\($0.name) · ready" } ?? "Open a terminal to start")
-                row(on: model.voiceState == .ready && model.micAllowed, voiceText)
-                if !model.permission {
-                    HStack { Text("Keyboard access is off").foregroundStyle(.orange); Spacer(); Button("Allow", action: model.requestAccessibility).glassButton() }
-                }
-                if !model.micAllowed {
-                    HStack { Text("Microphone is off").foregroundStyle(.orange); Spacer(); Button("Allow", action: model.requestMic).glassButton() }
-                }
-                Text(model.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Toggle("", isOn: Binding(get: { !model.paused }, set: { model.setPaused(!$0) })).toggleStyle(.switch).labelsHidden().noFocusRing()
+                    .help(model.paused ? "Paused" : "On")
             }
-            .padding(16).frame(maxWidth: .infinity, alignment: .leading).glass()
 
-            Picker("Default agent", selection: $model.agentID) {
-                ForEach(Agent.all) { Text($0.name).tag($0.id) }
-            }.pickerStyle(.segmented).labelsHidden()
+            VStack(spacing: 8) {
+                tile("gamecontroller.fill", model.controller ?? "No controller", ok: model.controller != nil)
+                tile("mic.fill", voiceText, ok: model.voiceState == .ready && model.micAllowed)
+                if !model.permission { fix("Keyboard access is off", "Allow", model.requestAccessibility) }
+                if !model.micAllowed { fix("Microphone is off", "Allow", model.requestMic) }
+            }
 
-            ScrollView { Mapping(agent: model.agent, style: model.style).padding(16) }
-                .frame(maxWidth: .infinity).glass()
+            VStack(alignment: .leading, spacing: 6) {
+                Text("When the terminal doesn't say").font(.caption).foregroundStyle(.secondary)
+                Picker("Default agent", selection: $model.agentID) {
+                    ForEach(Agent.all) { Text($0.name).tag($0.id) }
+                }.pickerStyle(.segmented).labelsHidden()
+            }
 
-            Toggle("Open at login", isOn: Binding(get: { model.loginEnabled }, set: { model.setLogin($0) }))
-                .toggleStyle(.switch).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
-            Text("Speech recognition: Phonon-2 by Fermion Research (CC BY 4.0), derived from NVIDIA Parakeet TDT 0.6B v3.")
-                .font(.system(size: 9)).foregroundStyle(.tertiary).frame(maxWidth: .infinity, alignment: .leading)
+            Button { withAnimation(.smooth) { model.showControls.toggle() } } label: {
+                HStack { Text("Controls").font(.system(size: 13, weight: .semibold)); Spacer()
+                    Image(systemName: "chevron.right").rotationEffect(.degrees(model.showControls ? 90 : 0)) }
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).noFocusRing()
+            if model.showControls {
+                ScrollView { Mapping(model: model, agent: model.agent).padding(14) }
+                    .frame(height: 300).glass(16)
+                Button("Customize controls…") { model.editAgentID = model.agent.id; model.openEditor?() }.glassButton().controlSize(.small)
+            }
+
+            Toggle(isOn: $model.keepAwake) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Keep controller awake").font(.system(size: 13, weight: .medium))
+                    Text("A faint buzz when idle, so it never switches off.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }.toggleStyle(.switch).controlSize(.small)
+
+            Divider().opacity(0.5)
+            HStack {
+                Toggle("Open at login", isOn: Binding(get: { model.loginEnabled }, set: { model.setLogin($0) }))
+                    .toggleStyle(.checkbox).font(.callout)
+                Spacer()
+                Button("Quit") { NSApp.terminate(nil) }.glassButton().controlSize(.small)
+            }
+            Text("Voice: Phonon-2 by Fermion Research (CC BY 4.0), from NVIDIA Parakeet TDT 0.6B v3.")
+                .font(.system(size: 9)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 22).padding(.bottom, 18)
+        .padding(18)
+        .frame(width: 340)
+    }
+
+    private var headline: String {
+        if model.paused { return "Paused" }
+        if !model.permission { return "Needs keyboard access" }
+        if let a = model.frontAgent { return "\(a.name) · ready" }
+        return model.status == "Ready" ? "Open a terminal to start" : model.status
     }
     private var voiceText: String {
         switch model.voiceState {
-        case .loading: return "Voice · preparing Phonon-2 (first launch ~1 min)"
-        case .ready: return "Voice · Phonon-2 on-device"
+        case .loading: return "Preparing voice… (once, ~1 min)"
+        case .ready: return model.micAllowed ? "Voice on-device" : "Voice needs the microphone"
         case .failed(let why): return "Voice unavailable · \(why)"
         }
     }
-    private func row(on: Bool, _ text: String) -> some View {
-        HStack(spacing: 10) { Dot(on: on); Text(text).font(.system(size: 13, weight: .medium)).lineLimit(1) }
+    private func tile(_ symbol: String, _ text: String, ok: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).frame(width: 20).foregroundStyle(ok ? Color.accentColor : Color.secondary)
+            Text(text).font(.system(size: 13, weight: .medium)).lineLimit(1)
+            Spacer()
+            Circle().fill(ok ? Color.green : Color.secondary.opacity(0.4)).frame(width: 8, height: 8)
+        }
+        .padding(.horizontal, 12).frame(height: 38).glass(12)
+    }
+    private func fix(_ text: String, _ button: String, _ action: @escaping () -> Void) -> some View {
+        HStack { Text(text).foregroundStyle(.orange).font(.callout); Spacer(); Button(button, action: action).glassButton().controlSize(.small) }
     }
 }
 
 struct Mapping: View {
-    let agent: Agent; let style: PadStyle
+    @ObservedObject var model: AppModel
+    let agent: Agent
     var body: some View {
-        let n = style.name
-        let rows: [(String, String, String?)] = [
+        let n = model.style.name
+        var rows: [(String, String, String?)] = [
             (n("A"), "Submit (waits for the transcript)", "↩"),
             (n("B"), "Delete word · hold to keep deleting", "⌃W"),
             (n("View"), "Stop the agent", "esc"),
-            (n("L2"), "Hold to talk · ×2 hands-free", "🎙"),
-            (n("X"), Action.model.title, agent.map[.model]?.label),
-            (n("Y"), Action.thinking.title, agent.map[.thinking]?.label),
-            ("↑", Action.plan.title, agent.map[.plan]?.label),
-            ("↓", Action.mode.title, agent.map[.mode]?.label),
-            ("←", Action.resume.title, agent.map[.resume]?.label),
-            ("→", Action.newChat.title, agent.map[.newChat]?.label),
-            (n("R2"), Action.steer.title, agent.map[.steer]?.label),
-            (n("L1"), Action.goal.title, agent.map[.goal]?.label),
-            (n("R1"), Action.loop.title, agent.map[.loop]?.label),
-            (n("R3"), Action.side.title, agent.map[.side]?.label),
-            (n("L3"), Action.usage.title, agent.map[.usage]?.label),
-            ("Right stick", "Scroll · ← diff · → details", nil),
-            ("Left stick", "Arrow keys", nil),
-            ("\(n("L2")) + ←/→", "Switch tab", "⌃⇥ / ⌃⇧⇥"),
-            ("\(n("L2")) + \(n("B"))", "Close tab", "⌘W"),
-            (n("Menu"), "Tap: more · hold: new \(agent.name)", nil)]
-        VStack(alignment: .leading, spacing: 9) {
+            (n("L2"), "Hold to talk · ×2 hands-free", "🎙")]
+        for slot in Slot.all {
+            let send = model.binding(slot, for: agent)?.send
+            rows.append((slot.button.hasPrefix("D-pad") ? String(slot.button.suffix(1)) : n(slot.button),
+                         model.isCustom(slot, for: agent) ? "Custom" : slot.action.title, send?.label))
+        }
+        rows += [("Right stick", "Scroll · ← diff · → details", nil), ("Left stick", "Arrow keys", nil),
+                 ("\(n("L2")) + ←/→", "Switch tab", "⌃⇥ / ⌃⇧⇥"), ("\(n("L2")) + \(n("B"))", "Close tab", "⌘W"),
+                 (n("Menu"), "Tap: more · hold: new \(agent.name)", nil)]
+        return VStack(alignment: .leading, spacing: 9) {
             Text(agent.name.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(1.2).foregroundStyle(.secondary)
             ForEach(rows.indices, id: \.self) { i in
-                let r = rows[i], unavailable = r.2 == nil && i >= 3 && i <= 13
+                let r = rows[i], unavailable = r.2 == nil && i >= 4 && i < 4 + Slot.all.count
                 HStack(spacing: 12) {
                     Keycap(text: r.0).frame(width: 84, alignment: .leading)
                     Text(r.1).font(.system(size: 12))
                     Spacer(minLength: 4)
-                    Text(unavailable ? "—" : r.2 ?? "").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                    Text(unavailable ? "—" : r.2 ?? "").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
                 }.opacity(unavailable ? 0.4 : 1)
             }
+        }
+    }
+}
+
+// MARK: - Mapping editor
+
+enum BindKind: String, CaseIterable { case command = "Command", text = "Text", keys = "Keys" }
+
+struct MappingEditor: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        let agent = Agent.named(model.editAgentID)
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34)
+                Text("Customize controls").font(.system(size: 22, weight: .bold, design: .rounded))
+            }.padding(.top, 22)
+            Text("**Command** is typed then sent (/review, /my-skill). **Text** is typed and left for your voice (/goal ). **Keys** is a shortcut (ctrl+o, shift+tab, esc).")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Picker("Agent", selection: $model.editAgentID) { ForEach(Agent.all) { Text($0.name).tag($0.id) } }
+                .pickerStyle(.segmented).labelsHidden()
+
+            ScrollView {
+                VStack(spacing: 6) { ForEach(Slot.all) { row($0, agent) } }.padding(12)
+            }.glass(16)
+
+            if let m = model.editorMessage { Text(m).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
+            HStack {
+                Button("Import…") { model.importProfile() }.glassButton().noFocusRing()
+                Button("Export…") { model.exportProfile() }.glassButton()
+                Spacer()
+                Button("Reset \(agent.name)") { model.custom[agent.id] = nil; model.editorMessage = "\(agent.name) is back to the defaults" }
+                    .glassButton().disabled(model.custom[agent.id] == nil)
+            }
+        }
+        .padding(.horizontal, 24).padding(.bottom, 22)
+        .frame(width: 640, height: 680)
+        .background(Backdrop().ignoresSafeArea())
+    }
+
+    private func row(_ slot: Slot, _ agent: Agent) -> some View {
+        let bind = model.binding(slot, for: agent) ?? Bind(command: "")
+        let kind: BindKind = bind.keys != nil ? .keys : bind.text != nil ? .text : .command
+        let value = bind.keys ?? bind.text ?? bind.command ?? ""
+        let make = { (k: BindKind, v: String) -> Bind in k == .keys ? Bind(keys: v) : k == .text ? Bind(text: v) : Bind(command: v) }
+        let custom = model.isCustom(slot, for: agent), invalid = !value.isEmpty && bind.send == nil
+        let name = slot.button.hasPrefix("D-pad") ? String(slot.button.suffix(1)) : model.style.name(slot.button)
+        return HStack(spacing: 10) {
+            Keycap(text: name).frame(width: 46)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(custom ? "Custom" : slot.action.title).font(.system(size: 13, weight: .medium))
+                Text("Default: \(agent.map[slot.action]?.label ?? "nothing")").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }.frame(width: 190, alignment: .leading)
+            Picker("", selection: Binding(get: { kind }, set: { model.setBinding(make($0, value), slot, for: agent) })) {
+                ForEach(BindKind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.labelsHidden().frame(width: 104)
+            TextField(kind == .keys ? "ctrl+o" : "/command", text: Binding(get: { value }, set: { model.setBinding(make(kind, $0), slot, for: agent) }))
+                .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
+                .overlay(alignment: .trailing) { if invalid { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).padding(.trailing, 6).help("Unknown key name") } }
+            Button { model.setBinding(nil, slot, for: agent) } label: { Image(systemName: "arrow.uturn.backward") }
+                .buttonStyle(.borderless).help("Back to default").opacity(custom ? 1 : 0).disabled(!custom)
         }
     }
 }
