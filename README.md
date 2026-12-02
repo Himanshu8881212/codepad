@@ -116,7 +116,7 @@ Requires an Apple Silicon Mac with macOS 15+ and the Command Line Tools (`xcode-
   - The terminal you run it from needs Accessibility permission.
   - Leave the Mac alone while it runs, about 5 minutes. It only types into windows whose title contains `cptest`, and pauses whenever another window is in front.
   - It also speaks a sentence with `say`, runs it through Phonon-2 and checks the text appears in each agent.
-  - Last run (2 Dec 2026): 107 passed, 0 failed. One check was skipped: OpenCode's ⌃T thinking cycle, which shows no change on its free model.
+  - Last run (2 Dec 2026): 115 passed, 0 failed, across Claude Code, Codex, OpenCode and Pi.
 
 
 The launch film lives in [`promo/`](promo) as a Remotion project.
