@@ -154,7 +154,7 @@ struct MenuBarView: View {
                     Text(headline).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
-                Toggle("", isOn: Binding(get: { !model.paused }, set: { model.setPaused(!$0) })).toggleStyle(.switch).labelsHidden()
+                Toggle("", isOn: Binding(get: { !model.paused }, set: { model.setPaused(!$0) })).toggleStyle(.switch).labelsHidden().noFocusRing()
                     .help(model.paused ? "Paused" : "On")
             }
 
@@ -185,7 +185,7 @@ struct MenuBarView: View {
             Toggle(isOn: $model.keepAwake) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Keep controller awake").font(.system(size: 13, weight: .medium))
-                    Text("A faint buzz every few idle minutes stops it switching off.").font(.caption).foregroundStyle(.secondary)
+                    Text("A faint buzz when idle, so it never switches off.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }.toggleStyle(.switch).controlSize(.small)
 
