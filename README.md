@@ -15,7 +15,7 @@ Claude Code · Codex · OpenCode · Pi — with an Xbox or PlayStation pad and o
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-native-black)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-<img src="docs/onboarding.png" width="380" alt="Setup screen"> &nbsp; <img src="docs/home.png" width="380" alt="Main window">
+<img src="docs/menubar.png" width="360" alt="CodePad in the menu bar"> &nbsp; <img src="docs/onboarding.png" width="330" alt="One-step-at-a-time setup">
 
 </div>
 
@@ -25,7 +25,7 @@ Lean back, hold the trigger, say what you want, press **A**. CodePad turns a con
 - **Four agents, one controller.** Claude Code, Codex, OpenCode and Pi, each with its own native commands. CodePad reads which agent is in front from the terminal window title.
 - **Voice that never leaves your Mac.** Push-to-talk speech recognition with [Phonon-2](https://huggingface.co/FermionResearch/Phonon-2-CoreML) running on the Neural Engine — about 10 ms per sentence, no account, no cloud.
 - **Xbox and PlayStation.** Xbox Wireless, DualSense and DualShock; button names in the app follow your pad.
-- **Menu-bar app, one-screen setup.** Liquid Glass on macOS 26, works on macOS 15+.
+- **Lives in your menu bar.** Click the controller icon for status, default agent and the full button map — no window in your way. Liquid Glass on macOS 26+, works on macOS 15+.
 - **Works in your terminal.** Terminal, iTerm2, Ghostty, WezTerm, kitty, Warp, Alacritty, VS Code, Cursor and Zed. Nothing is installed into agent configs.
 
 ## Install
@@ -33,7 +33,7 @@ Lean back, hold the trigger, say what you want, press **A**. CodePad turns a con
 2. Open it. CodePad isn't notarized by Apple (that costs $99/year), so macOS blocks the first launch:
    open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
    <br><sub>Or in Terminal: <code>xattr -dr com.apple.quarantine /Applications/CodePad.app</code></sub>
-3. Follow the one-screen setup: pick your agent, allow **Keyboard** (Accessibility) and **Microphone**, connect your controller.
+3. Follow the four-screen setup: allow **Keyboard** (Accessibility), allow **Microphone**, connect your controller and press **A**. CodePad then lives in the menu bar.
 
 The first launch prepares the voice model for the Neural Engine (about a minute, once). Requires an Apple Silicon Mac with macOS 15 or later.
 

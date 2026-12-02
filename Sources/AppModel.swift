@@ -18,7 +18,8 @@ final class AppModel: ObservableObject {
     @Published var menuIndex = 0
     @Published var micAllowed = Voice.micAllowed
     @Published var voiceState = Voice.State.loading
-    @Published var loginChoice = true   // onboarding toggle
+    @Published var step = 0             // onboarding page
+    @Published var showControls = false // popover: controls list expanded
     @Published var loginEnabled = SMAppService.mainApp.status == .enabled
     @Published var agentID = UserDefaults.standard.string(forKey: "agent") ?? "claude" {
         didSet { UserDefaults.standard.set(agentID, forKey: "agent"); refreshFront() }
