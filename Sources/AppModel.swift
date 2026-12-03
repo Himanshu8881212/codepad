@@ -14,7 +14,6 @@ final class AppModel: ObservableObject {
     @Published var paused = false
     @Published var frontAgent: Agent?          // agent in the focused terminal; nil = no terminal in front
     @Published var status = "Ready"
-    @Published var lastInput = ""
     @Published var panel: Panel?
     @Published var menuIndex = 0
     @Published var micAllowed = Voice.micAllowed
@@ -141,7 +140,8 @@ final class AppModel: ObservableObject {
         var buttons = s.buttons; buttons["R2"] = rt.sample(s.rt)
         let down = Set(buttons.filter { $0.value && previous[$0.key] != true }.keys)
         previous = buttons
-        if let name = down.sorted().first { lastInput = style.name(name) }
+        // Last onboarding page: A finishes, whatever was pressed before.
+        if !onboarded && step == 3 && down.contains("A") { setLogin(true); onboarded = true; return }
 
         let active = !paused && permission && (frontAgent != nil || panel != nil)
         if !active { if wasActive { resetInput() }; wasActive = false; return }

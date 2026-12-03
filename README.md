@@ -15,8 +15,8 @@ Claude Code · Codex · OpenCode · Pi — with an Xbox or PlayStation pad and o
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-native-black)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-<a href="docs/CodePad-commercial.mp4"><img src="docs/promo-poster.jpg" width="760" alt="Watch the CodePad film"></a><br>
-<sub>▶ <a href="docs/CodePad-commercial.mp4">Watch the 38-second film</a></sub>
+<a href="https://github.com/Himanshu8881212/codepad/releases/download/film/CodePad-film.mp4"><img src="docs/promo-poster.jpg" width="760" alt="Watch the CodePad film"></a><br>
+<sub>▶ <a href="https://github.com/Himanshu8881212/codepad/releases/download/film/CodePad-film.mp4">Watch the 38-second film</a></sub>
 
 <br><br>
 

@@ -12,13 +12,17 @@ struct CodePadApp {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = AppModel()
     private var item: NSStatusItem?, window: NSWindow?, editor: NSWindow?
-    private let popover = NSPopover()
+    private let panel = MenuPanel()
+    private var outsideClick: Any?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength); self.item = item
         item.button?.target = self; item.button?.action = #selector(togglePopover)
-        popover.behavior = .transient; popover.animates = true
-        popover.contentViewController = NSHostingController(rootView: MenuBarView(model: model))
+        // A panel we place ourselves, not an NSPopover: the popover resized around its old frame, so the
+        // content slid sideways or under the menu bar whenever it changed size.
+        let host = NSHostingView(rootView: MenuBarView(model: model) { [weak self] size in self?.place(size) }.glass(22))
+        host.sizingOptions = [.intrinsicContentSize]   // gives fittingSize without letting AppKit resize the panel
+        panel.contentView = host
         model.onChange = { [weak self] in self?.refresh() }
         model.openEditor = { [weak self] in self?.showEditor() }
         refresh()
@@ -43,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil)
     }
     private func showEditor() {
-        popover.performClose(nil)
+        closePanel()
         if editor == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 680),
                              styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -55,13 +59,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true); editor?.makeKeyAndOrderFront(nil)
     }
     private func openPopover() {
-        guard let b = item?.button else { return }
         NSApp.activate(ignoringOtherApps: true)
-        popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
+        if let v = panel.contentView { place(v.fittingSize) }
+        panel.makeKeyAndOrderFront(nil)
+        if outsideClick == nil {
+            outsideClick = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in self?.closePanel() }
+        }
     }
-    @objc private func togglePopover() { popover.isShown ? popover.performClose(nil) : openPopover() }
+    private func closePanel() {
+        panel.orderOut(nil)
+        if let m = outsideClick { NSEvent.removeMonitor(m); outsideClick = nil }
+    }
+    /// Pins the panel's top just under the menu-bar icon, so it only ever grows downward.
+    private func place(_ size: CGSize) {
+        guard let bar = item?.button?.window, let screen = bar.screen ?? NSScreen.main else { return }
+        let area = screen.visibleFrame
+        let x = min(max(bar.frame.midX - size.width / 2, area.minX + 8), area.maxX - size.width - 8)
+        let top = bar.frame.minY - 6
+        panel.setFrame(NSRect(x: x, y: top - size.height, width: size.width, height: size.height), display: true)
+    }
+    @objc private func togglePopover() { panel.isVisible ? closePanel() : openPopover() }
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool {
         model.onboarded ? openPopover() : showOnboarding(); return true
     }
     func applicationWillTerminate(_ n: Notification) { model.shutdown() }
+}
+
+final class MenuPanel: NSPanel {
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        level = .statusBar; isOpaque = false; backgroundColor = .clear; hasShadow = true
+        isReleasedWhenClosed = false; collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    }
+    override var canBecomeKey: Bool { true }
 }
