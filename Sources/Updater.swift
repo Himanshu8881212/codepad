@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import Security
 
 /// Updates from GitHub Releases. Checks the latest release a few times a day; when it is newer, downloads
 /// CodePad.dmg in the background, checks it against the release's CodePad.dmg.sha256 and that it really is
@@ -79,12 +80,26 @@ final class Updater {
               bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == version
         else { throw Failure(errorDescription: "The download isn't CodePad \(version)") }
         try run("/usr/bin/codesign", "--verify", "--deep", "--strict", app.path)
+        guard Self.signedLikeMe(app) else { throw Failure(errorDescription: "The update isn't signed by CodePad's certificate") }
         // Staged beside the running app (same volume, so the swap is a rename). Older staged copies go.
         for old in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         where old.lastPathComponent.hasPrefix(".CodePad-update") { try? FileManager.default.removeItem(at: old) }
         let staged = folder.appendingPathComponent(".CodePad-update-\(version).app")
         try run("/usr/bin/ditto", app.path, staged.path)
         return staged
+    }
+
+    /// The update must satisfy this app's own designated requirement, i.e. be signed with the same certificate.
+    /// An ad-hoc build's requirement is its own hash, which no other build can meet, so it is skipped once,
+    /// for the move from ad-hoc to signed releases.
+    static func signedLikeMe(_ app: URL) -> Bool {
+        var me: SecStaticCode?, requirement: SecRequirement?, text: CFString?, other: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(Bundle.main.bundleURL as CFURL, [], &me) == errSecSuccess, let me,
+              SecCodeCopyDesignatedRequirement(me, [], &requirement) == errSecSuccess, let requirement,
+              SecRequirementCopyString(requirement, [], &text) == errSecSuccess else { return false }
+        if (text as String? ?? "").hasPrefix("cdhash") { return true }
+        guard SecStaticCodeCreateWithPath(app as CFURL, [], &other) == errSecSuccess, let other else { return false }
+        return SecStaticCodeCheckValidity(other, SecCSFlags(rawValue: kSecCSCheckAllArchitectures), requirement) == errSecSuccess
     }
 
     private func run(_ tool: String, _ args: String...) throws {

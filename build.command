@@ -35,7 +35,11 @@ cp "$MODEL"/{manifest.json,decoder.bin,LICENSE-WEIGHTS-CC-BY-4.0.txt,NOTICE} "$R
 xcrun swiftc "${FLAGS[@]}" Tools/CompileModel.swift -o "$OUT/compile-model"
 "$OUT/compile-model" "$MODEL/Phonon-2.mlpackage" "$RES/Phonon-2/Phonon-2.mlmodelc"
 cp "$PH/LICENSE" "$RES/Phonon-2/LICENSE-CODE-Apache-2.0.txt"
-codesign --force --sign - "$APP" && codesign --verify "$APP"
+# A stable identity keeps macOS's Accessibility and Microphone grants across updates (it tracks the signing
+# certificate, not each build's hash). CI signs releases with the project's certificate; local builds are ad hoc.
+codesign --force --sign "${CODEPAD_SIGN_IDENTITY:--}" ${CODEPAD_KEYCHAIN:+--keychain "$CODEPAD_KEYCHAIN"} "$APP"
+codesign --verify --strict "$APP"
+codesign -d -r- "$APP" 2>&1 | grep designated
 
 echo "› DMG"
 STAGE="$OUT/dmg"; mkdir -p "$STAGE"; cp -R "$APP" "$STAGE/"; ln -s /Applications "$STAGE/Applications"
