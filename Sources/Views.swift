@@ -183,7 +183,11 @@ struct MenuBarView: View {
             HStack(spacing: 12) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("CodePad").font(.system(size: 17, weight: .bold, design: .rounded))
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("CodePad").font(.system(size: 17, weight: .bold, design: .rounded))
+                        Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                            .font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(.tertiary)
+                    }
                     Text(headline).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
