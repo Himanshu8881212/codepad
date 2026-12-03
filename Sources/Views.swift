@@ -171,7 +171,7 @@ struct MenuBarView: View {
                 }.pickerStyle(.segmented).labelsHidden()
             }
 
-            Button { withAnimation(.smooth) { model.showControls.toggle() } } label: {
+            Button { model.showControls.toggle() } label: {   // no SwiftUI animation: the popover animates its own resize
                 HStack { Text("Controls").font(.system(size: 13, weight: .semibold)); Spacer()
                     Image(systemName: "chevron.right").rotationEffect(.degrees(model.showControls ? 90 : 0)) }
                     .contentShape(Rectangle())
@@ -201,6 +201,7 @@ struct MenuBarView: View {
         }
         .padding(18)
         .frame(width: 340)
+        .fixedSize(horizontal: false, vertical: true)   // one definite size, so the popover never re-negotiates it
     }
 
     private var headline: String {
