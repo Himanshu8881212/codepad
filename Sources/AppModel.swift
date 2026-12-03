@@ -83,10 +83,16 @@ final class AppModel: ObservableObject {
 
     // MARK: Settings
 
+    /// First press: macOS's own dialog (its "Open System Settings" adds CodePad to the list). macOS shows that
+    /// dialog once, so later presses go straight to the Accessibility settings instead of doing nothing.
+    private var askedForAccessibility = false
     func requestAccessibility() {
+        if askedForAccessibility, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url); return
+        }
+        askedForAccessibility = true
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         permission = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-        if !permission, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
     }
     func setLogin(_ on: Bool) {
         do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
