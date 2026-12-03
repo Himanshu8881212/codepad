@@ -24,9 +24,10 @@ jobs:
           [ -n "$P12" ] || { echo "::error::Releases must be signed: set the CODEPAD_SIGNING_P12 and CODEPAD_SIGNING_PASSWORD secrets"; exit 1; }
           KC="$RUNNER_TEMP/signing.keychain-db"; KCPW=$(uuidgen)
           echo "$P12" | base64 --decode > "$RUNNER_TEMP/id.p12"
-          security create-keychain -p "$KCPW" "$KC" && security unlock-keychain -p "$KCPW" "$KC" && security set-keychain-settings "$KC"
+          security create-keychain -p "$KCPW" "$KC" && security unlock-keychain -p "$KCPW" "$KC" && security set-keychain-settings -t 21600 "$KC"
           security import "$RUNNER_TEMP/id.p12" -k "$KC" -P "$PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KCPW" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/id.p12"
           echo "CODEPAD_SIGN_IDENTITY=CodePad Signing" >> "$GITHUB_ENV"; echo "CODEPAD_KEYCHAIN=$KC" >> "$GITHUB_ENV"
       - name: Test and build

@@ -37,7 +37,8 @@ xcrun swiftc "${FLAGS[@]}" Tools/CompileModel.swift -o "$OUT/compile-model"
 cp "$PH/LICENSE" "$RES/Phonon-2/LICENSE-CODE-Apache-2.0.txt"
 # A stable identity keeps macOS's Accessibility and Microphone grants across updates (it tracks the signing
 # certificate, not each build's hash). CI signs releases with the project's certificate; local builds are ad hoc.
-codesign --force --sign "${CODEPAD_SIGN_IDENTITY:--}" ${CODEPAD_KEYCHAIN:+--keychain "$CODEPAD_KEYCHAIN"} "$APP" && codesign --verify --strict "$APP"
+codesign --force --sign "${CODEPAD_SIGN_IDENTITY:--}" ${CODEPAD_KEYCHAIN:+--keychain "$CODEPAD_KEYCHAIN"} "$APP"
+codesign --verify --strict "$APP"
 codesign -d -r- "$APP" 2>&1 | grep designated
 
 echo "› DMG"
