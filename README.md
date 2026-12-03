@@ -42,6 +42,8 @@ Lean back, hold the trigger, say what you want, press **A**. CodePad turns a con
    <br><sub>Or in Terminal: <code>xattr -dr com.apple.quarantine /Applications/CodePad.app</code></sub>
 3. Follow the four-screen setup: allow **Keyboard** (Accessibility), allow **Microphone**, connect your controller and press **A**. CodePad then lives in the menu bar.
 
+CodePad keeps itself up to date. When a new version is out, it downloads in the background and checks it against the release's checksum. Then **Restart** in the menu bar installs it. Afterwards macOS asks for keyboard access again, because the app isn't notarized. Updating needs CodePad in a folder it can write to, such as Applications.
+
 The first launch prepares the voice model for the Neural Engine (about a minute, once). Requires an Apple Silicon Mac with macOS 15 or later.
 
 > After updating to a new version, macOS may ask you to allow Keyboard access again, because each build is signed locally.
@@ -66,6 +68,18 @@ The first launch prepares the voice model for the Neural Engine (about a minute,
 | ☰ / Options | Tap: the agent's command menu · hold 1.5 s: start the agent in a new tab |
 
 Actions an agent doesn't have are greyed out in the app.
+
+### Fatalities
+Hold **LT / L2**, then press a button combo. The combo runs a command, the way a fighting game fatality finishes a match. The pad rumbles at full strength when one lands.
+
+| Combo (while holding LT / L2) | Built-in |
+|---|---|
+| ↓ ↓ X | Compact |
+| ↑ ↑ Y | Copy response |
+| ↓ ← A | Rewind (Claude Code) · Undo (OpenCode) |
+| ↑ ↓ ↑ ↓ A | Status |
+
+Combos use ↑ ↓ ← → A X Y LB RB, 2 to 6 presses. They can't start with ← or →, which switch tabs. Starting a combo cancels dictation, so nothing you said is typed. Add your own, change or turn off the built-ins in **Customize controls…**. Fatalities are saved in profiles too.
 
 
 ### Customize and share
@@ -92,13 +106,15 @@ Menu bar → **Controls** → **Customize controls…** Every action button (X, 
 }
 ```
 
+Fatalities go under `"fatalities"`, per agent: `"fatalities": { "claude": { "↑ ↓ Y": { "command": "/review" } } }`. An empty binding turns a built-in off.
+
 Buttons: `X Y up down left right RT LB RB LS RS`. Agents: `claude codex opencode pi`. Made a great one? Share it in [Discussions](https://github.com/Himanshu8881212/codepad/discussions) or add it to [`profiles/`](profiles) with a PR.
 
 ### Voice
 Hold **LT / L2** and speak; release and the text is typed into the agent. Press **A** right away and it submits as soon as the text is in. Double-tap for hands-free, tap again to stop. The microphone is on only while you talk.
 
 ## Privacy & security
-- **No network access.** CodePad makes no network connections — no analytics, no updates, no telemetry.
+- **One network call: updates.** With **Auto-update** on (the default), CodePad asks GitHub for the latest release a few times a day and downloads it when it's newer. The request carries nothing about you or your work. Turn it off in the menu bar and CodePad makes no network connections at all. No analytics, no telemetry.
 - **Voice stays on device.** Audio is captured only while the trigger is held and transcribed locally by Phonon-2.
 - **Two permissions only:** Accessibility (to type keys into your terminal) and Microphone. It only acts when a supported terminal is the front window.
 - **Open source.** Every keystroke CodePad can send is listed in [`Sources/InputCore.swift`](Sources/InputCore.swift). Build it yourself in one command.

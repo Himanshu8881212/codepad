@@ -24,6 +24,11 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(keepAwake, forKey: "keepAwake"); if keepAwake, let p = pad { nudge.send(p) } }   // feel it once when turned on
     }
     @Published var loginEnabled = SMAppService.mainApp.status == .enabled
+    @Published var update = Updater.State.idle
+    @Published var autoUpdate = UserDefaults.standard.object(forKey: "autoUpdate") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoUpdate, forKey: "autoUpdate"); if autoUpdate { updater.start() } else { updater.stop() } }
+    }
+    let updater = Updater()
     @Published var agentID = UserDefaults.standard.string(forKey: "agent") ?? "claude" {
         didSet { UserDefaults.standard.set(agentID, forKey: "agent"); refreshFront() }
     }
@@ -31,11 +36,12 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(onboarded, forKey: "onboarded2") }
     }
     /// Per agent, the buttons the user remapped (slot id → binding). Everything else uses the agent's defaults.
-    @Published var custom: [String: [String: Bind]] = AppModel.loadCustom() {
-        didSet { UserDefaults.standard.set(Profile(name: "Mine", agents: custom).data(), forKey: "bindings") }
-    }
+    @Published var custom: [String: [String: Bind]] = AppModel.loadProfile()?.agents ?? [:] { didSet { save() } }
+    /// Per agent, fatalities the user added, changed or turned off (combo → binding).
+    @Published var fatalityBinds: [String: [String: Bind]] = AppModel.loadProfile()?.fatalities ?? [:] { didSet { save() } }
     @Published var editAgentID = "claude"   // agent shown in the mapping editor
     @Published var editorMessage: String?
+    @Published var newCombo = ""            // mapping editor: the fatality being added
     var openEditor: (() -> Void)?
     var onChange: (() -> Void)?
     var preferred: Agent { Agent.named(agentID) }
@@ -48,7 +54,7 @@ final class AppModel: ObservableObject {
     private var previous: [String: Bool] = [:]
     private var awake = KeepAwake(), nudge = Nudge(), lastInputAt: TimeInterval = 0
     private var ready = false, wasActive = false, suppressB = false
-    private var b = KeyRepeat(), leftAxis = AxisLatch(), rightAxis = AxisLatch(), menu = MenuHold(), chord = TabChord()
+    private var b = KeyRepeat(), leftAxis = AxisLatch(), rightAxis = AxisLatch(), menu = MenuHold(), chord = TabChord(), combo = ComboInput()
     private var rt = TriggerGate(), lt = TriggerGate(pressAt: 0.45, releaseAt: 0.20), flow = FlowGesture()
     private var timer: Timer?
     let voice = Voice()
@@ -67,6 +73,7 @@ final class AppModel: ObservableObject {
             self?.refreshFront()
         }
         attachController()
+        updater.onChange = { [weak self] in guard let self else { return }; self.update = self.updater.state; self.onChange?() }
         voice.onChange = { [weak self] in guard let self else { return }; self.voiceState = self.voice.state; self.onChange?() }
         voice.load()
         // 60 Hz drives time-based gestures (tap windows, holds, stick repeat). Button edges also arrive via callback.
@@ -130,7 +137,7 @@ final class AppModel: ObservableObject {
     }
 
     private func resetInput() {
-        voice.cancel(); recordingFor = nil; submitAfterVoice = false; triggerWas = false; flow.reset(); b.reset(); leftAxis.reset(); rightAxis.reset(); menu.reset(); chord.reset()
+        voice.cancel(); recordingFor = nil; submitAfterVoice = false; triggerWas = false; flow.reset(); b.reset(); leftAxis.reset(); rightAxis.reset(); menu.reset(); chord.reset(); combo = ComboInput()
         rt.reset(); lt.reset(); ready = false; suppressB = false
     }
 
@@ -159,7 +166,22 @@ final class AppModel: ObservableObject {
         // Start the mic on the trigger's edge so the first word isn't lost while the chord arbitrates.
         if trigger && !triggerWas && !voice.recording { beginRecording() }
         triggerWas = trigger
-        let actions = chord.update(lt: trigger, left: buttons["D-pad ←"] == true, right: buttons["D-pad →"] == true, back: bHeld, handsFree: flow.handsFree, now: t)
+        // Fatalities: while L2 is held, any combo button starts one, except ← → which switch tabs when pressed first.
+        if trigger && !flow.handsFree {
+            for name in down.sorted() {
+                guard let input = Fatality.buttons[name], combo.active || (input != "←" && input != "→") else { continue }
+                if !combo.active { voice.cancel(); flow.reset(); chord.claim() }
+                if let r = combo.press(input, combos: Set(fatalities(agent).keys)) { fatality(r) }
+                else { note(padCombo(combo.inputs.joined(separator: " ")) + " …") }
+            }
+        }
+        let comboHeld = combo.active
+        let actions = chord.update(lt: trigger, left: !comboHeld && buttons["D-pad ←"] == true, right: !comboHeld && buttons["D-pad →"] == true,
+                                   back: !comboHeld && bHeld, handsFree: flow.handsFree, now: t)
+        if !trigger && comboHeld {
+            if let r = combo.release(combos: Set(fatalities(agent).keys)) { fatality(r) }
+            ready = false   // buttons still held from the combo must not fire their own actions
+        }
         let chordUsed = actions.contains { $0 == .tabLeft || $0 == .tabRight || $0 == .closeTab }
         let listening = "Listening · tap \(style.name("L2")) to stop"
         for a in actions {
@@ -259,6 +281,41 @@ final class AppModel: ObservableObject {
         deliver(send); note(send.label)
     }
 
+    // MARK: Fatalities
+
+    /// The agent's fatalities: built-ins, then the user's additions and changes (an empty binding turns one off).
+    func fatalities(_ agent: Agent) -> [String: MenuEntry] {
+        var out = Fatality.defaults(agent)
+        for (combo, bind) in fatalityBinds[agent.id] ?? [:] { out[combo] = bind.send.map { MenuEntry(title: $0.label, send: $0) } }
+        return out
+    }
+    /// Every combo the editor lists for an agent, including turned-off built-ins.
+    func fatalityCombos(_ agent: Agent) -> [String] {
+        Set(Fatality.defaults(agent).keys).union((fatalityBinds[agent.id] ?? [:]).keys).sorted()
+    }
+    func fatalityBind(_ combo: String, for agent: Agent) -> Bind {
+        fatalityBinds[agent.id]?[combo] ?? Fatality.defaults(agent)[combo].map { Bind($0.send) } ?? Bind(command: "")
+    }
+    /// Stores a fatality; nil deletes a user's combo (or restores a built-in), the built-in's own binding drops the override.
+    func setFatality(_ bind: Bind?, _ combo: String, for agent: Agent) {
+        var binds = fatalityBinds[agent.id] ?? [:]
+        binds[combo] = bind == Fatality.defaults(agent)[combo].map({ Bind($0.send) }) ? nil : bind
+        fatalityBinds[agent.id] = binds.isEmpty ? nil : binds
+    }
+    /// Combo names as this pad labels them: "↓ ↓ X" reads "↓ ↓ □" on a PlayStation pad.
+    func padCombo(_ combo: String) -> String { combo.split(separator: " ").map { style.name(String($0)) }.joined(separator: " ") }
+
+    private func fatality(_ r: ComboResult) {
+        switch r {
+        case .miss(let s): note("No fatality: \(padCombo(s))")
+        case .fire(let s):
+            guard let f = fatalities(agent)[s] else { return }
+            guard voice.pending == 0 else { note("Finish speaking first"); return }
+            deliver(f.send); note("Fatality! \(f.title)")
+            if let p = pad { nudge.send(p, intensity: 1, duration: 0.3) }
+        }
+    }
+
     // MARK: Custom mappings
 
     func binding(_ slot: Slot, for agent: Agent) -> Bind? { custom[agent.id]?[slot.id] ?? agent.map[slot.action].map(Bind.init) }
@@ -270,17 +327,18 @@ final class AppModel: ObservableObject {
         binds[slot.id] = isDefault ? nil : bind
         custom[agent.id] = binds.isEmpty ? nil : binds
     }
-    private static func loadCustom() -> [String: [String: Bind]] {
-        guard let d = UserDefaults.standard.data(forKey: "bindings"), let p = try? Profile.load(d) else { return [:] }
-        return p.agents
+    private static func loadProfile() -> Profile? {
+        UserDefaults.standard.data(forKey: "bindings").flatMap { try? Profile.load($0) }
     }
+    private var profile: Profile { Profile(name: "Mine", agents: custom, fatalities: fatalityBinds.isEmpty ? nil : fatalityBinds) }
+    private func save() { UserDefaults.standard.set(profile.data(), forKey: "bindings") }
 
     func exportProfile() {
         let panel = NSSavePanel(); panel.nameFieldStringValue = "My CodePad profile.codepad.json"; panel.allowedContentTypes = [.json]
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let name = url.deletingPathExtension().deletingPathExtension().lastPathComponent
-        do { try Profile(name: name, agents: custom).data().write(to: url); editorMessage = "Saved “\(name)”" }
+        do { var p = profile; p.name = name; try p.data().write(to: url); editorMessage = "Saved “\(name)”" }
         catch { editorMessage = "Export failed: \(error.localizedDescription)" }
     }
     /// Replaces the current mappings with a profile's. Returns an error message, or nil on success.
@@ -288,7 +346,7 @@ final class AppModel: ObservableObject {
         let panel = NSOpenPanel(); panel.allowedContentTypes = [.json]; panel.allowsMultipleSelection = false
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        do { let p = try Profile.load(try Data(contentsOf: url)); custom = p.agents; editorMessage = "Imported “\(p.name)”"; return nil }
+        do { let p = try Profile.load(try Data(contentsOf: url)); custom = p.agents; fatalityBinds = p.fatalities ?? [:]; editorMessage = "Imported “\(p.name)”"; return nil }
         catch { let m = error.localizedDescription; editorMessage = m; return m }
     }
 

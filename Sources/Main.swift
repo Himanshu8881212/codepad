@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onChange = { [weak self] in self?.refresh() }
         model.openEditor = { [weak self] in self?.showEditor() }
         refresh()
+        model.updater.installWhenReady = CommandLine.arguments.contains("--update-now")
+        if model.autoUpdate { model.updater.start() }
         if CommandLine.arguments.contains("--customize") { showEditor() }   // open CodePad.app --args --customize
         else if !model.onboarded { showOnboarding() } else if !model.permission { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.openPopover() } }
     }

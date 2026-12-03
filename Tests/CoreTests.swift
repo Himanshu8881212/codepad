@@ -82,6 +82,10 @@ struct CoreTests {
         check(Agent.named("nope").id == "claude", "fallback agent")
         check(PadStyle.playstation.name("A") == "✕" && PadStyle.xbox.name("L1") == "LB", "pad names")
 
+        // Updates: numeric version order.
+        check(Version.isNewer("2.3", than: "2.2.1") && Version.isNewer("2.10.0", than: "2.9.9") && Version.isNewer("3", than: "2.99"), "newer")
+        check(!Version.isNewer("2.2.1", than: "2.2.1") && !Version.isNewer("2.2", than: "2.2.0") && !Version.isNewer("2.2.0", than: "2.2.1"), "not newer")
+
         // Custom bindings: key names round-trip, profiles validate, bad input is rejected by name.
         check(KeyNames.parse("ctrl+x ctrl+s") == [Stroke(code: Key.x, mods: .ctrl), Stroke(code: Key.s, mods: .ctrl)], "key chords")
         check(KeyNames.parse("Shift+Tab") == [Stroke(code: Key.tab, mods: .shift)] && KeyNames.parse("escape") == [Stroke(code: Key.escape)], "aliases")
@@ -95,6 +99,32 @@ struct CoreTests {
         check((try? Profile.load(Data(#"{"codepad":1,"name":"x","agents":{"vim":{}}}"#.utf8))) == nil, "unknown agent rejected")
         check((try? Profile.load(Data(#"{"hello":1}"#.utf8))) == nil, "not a profile")
         check(Set(Slot.all.map(\.id)).count == Slot.all.count && Slot.all.allSatisfy { s in Agent.claude.map[s.action] != nil }, "slots")
+
+        // Fatalities: combos parse from arrows or words; ← → can't come first (L2 + ←/→ switches tabs).
+        check(Fatality.parse("down down x") == "↓ ↓ X" && Fatality.parse("↑, ↑ Y") == "↑ ↑ Y" && Fatality.parse("up lb square") == "↑ L1 X", "combo words")
+        check(Fatality.parse("left down A") == nil && Fatality.parse("down") == nil && Fatality.parse("down B") == nil
+              && Fatality.parse("↑ ↑ ↑ ↑ ↑ ↑ ↑") == nil && Fatality.parse("") == nil, "bad combos")
+        for a in Agent.all {
+            let d = Fatality.defaults(a)
+            check(!d.isEmpty && d.keys.allSatisfy { Fatality.parse($0) == $0 }, "\(a.id) has valid built-in fatalities")
+        }
+        check(Fatality.defaults(.claude)["↓ ↓ X"]?.send == .command("/compact") && Fatality.defaults(.opencode)["↓ ← A"]?.title == "Undo", "built-ins")
+        let combos: Set = ["↓ ↓ X", "↑ ↑ Y", "↑ ↑", "↑ ↑ Y A"]
+        var ci = ComboInput()
+        check(ci.press("↓", combos: combos) == nil && ci.press("↓", combos: combos) == nil, "combo waits")
+        check(ci.press("X", combos: combos) == .fire("↓ ↓ X"), "fires on the last button")
+        check(ci.press("Y", combos: combos) == nil && ci.release(combos: combos) == nil, "one fatality per hold")
+        _ = ci.press("↑", combos: combos); _ = ci.press("↑", combos: combos)
+        check(ci.release(combos: combos) == .fire("↑ ↑"), "a combo that starts a longer one fires on release")
+        _ = ci.press("↑", combos: combos); _ = ci.press("↑", combos: combos); _ = ci.press("Y", combos: combos)
+        check(ci.press("A", combos: combos) == .fire("↑ ↑ Y A"), "longest combo")
+        _ = ci.release(combos: combos)
+        check(ci.press("A", combos: combos) == .miss("A") && ci.release(combos: combos) == nil, "unknown combo misses once")
+        check(!ci.active && ci.release(combos: combos) == nil, "plain L2 hold is not a combo")
+        let fp = Profile(name: "F", agents: [:], fatalities: ["claude": ["↓ ↓ X": Bind(), "↑ ↓ Y": Bind(command: "/review")]])
+        check((try? Profile.load(fp.data())) == fp, "fatality profile round-trip (incl. turned off)")
+        check((try? Profile.load(Data(#"{"codepad":1,"name":"x","agents":{},"fatalities":{"claude":{"← ↓ X":{"command":"/a"}}}}"#.utf8))) == nil, "bad combo rejected")
+        check((try? Profile.load(Data(#"{"codepad":1,"name":"x","agents":{}}"#.utf8))) != nil, "profiles without fatalities still load")
 
         for f in (try? FileManager.default.contentsOfDirectory(atPath: "profiles")) ?? [] where f.hasSuffix(".codepad.json") {
             check((try? Profile.load(Data(contentsOf: URL(fileURLWithPath: "profiles/" + f)))) != nil, "shared profile \(f) loads")

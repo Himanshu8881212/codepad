@@ -263,6 +263,16 @@ for a in agents {
     tap(["L1"]); check(a, "Custom mapping: LB types the user's text", screen(a).contains("cpzz custom"), screen(a))
     model.custom[a] = nil; reset(a)
 
+    // Fatality: hold L2, press ↑ ↓ Y. Only the fatality is typed (not ↑'s plan or Y's effort), with no dictation.
+    model.fatalityBinds[a] = ["↑ ↓ Y": Bind(text: "cpzz fatality ")]
+    set(sample(lt: 1)); pump(0.35)
+    for button in ["D-pad ↑", "D-pad ↓", "Y"] { set(sample([button], lt: 1)); pump(0.08); set(sample(lt: 1)); pump(0.12) }
+    set(sample()); pump(1.0)
+    let fatal = screen(a)
+    check(a, "Fatality: L2 + ↑ ↓ Y types its binding and nothing else (\(model.lastStatus))",
+          fatal.contains("cpzz fatality") && model.lastStatus.hasPrefix("Fatality!"), fatal)
+    model.fatalityBinds[a] = nil; reset(a)
+
     // View sends Esc (interrupt) – agent stays alive.
     tap(["View"])
     check(a, "View: Esc interrupt, agent still running", sh("tmux has-session -t cp-\(a) && echo ok").contains("ok"), screen(a))
