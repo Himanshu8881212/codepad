@@ -18,7 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength); self.item = item
         item.button?.target = self; item.button?.action = #selector(togglePopover)
         popover.behavior = .transient; popover.animates = true
-        popover.contentViewController = NSHostingController(rootView: MenuBarView(model: model))
+        let host = NSHostingController(rootView: MenuBarView(model: model))
+        host.sizingOptions = [.preferredContentSize]   // popover takes SwiftUI's size before it is placed
+        popover.contentViewController = host
         model.onChange = { [weak self] in self?.refresh() }
         model.openEditor = { [weak self] in self?.showEditor() }
         refresh()
