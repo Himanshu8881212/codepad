@@ -183,7 +183,11 @@ struct MenuBarView: View {
             HStack(spacing: 12) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("CodePad").font(.system(size: 17, weight: .bold, design: .rounded))
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("CodePad").font(.system(size: 17, weight: .bold, design: .rounded))
+                        Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                            .font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(.tertiary)
+                    }
                     Text(headline).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
@@ -216,6 +220,18 @@ struct MenuBarView: View {
                 Button("Customize controls…") { model.editAgentID = model.agent.id; model.openEditor?() }.glassButton().controlSize(.small)
             }
 
+            if let text = updateText {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.accentColor)
+                    Text(text).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).help(text)
+                    Spacer(minLength: 4)
+                    if case .ready = model.update {
+                        Button("Restart") { model.updater.installAndRestart() }.glassButton(prominent: true).controlSize(.small)
+                            .help("Installs the update and reopens CodePad. macOS then asks for keyboard access again.")
+                    }
+                }.wraps()
+            }
+
             Toggle(isOn: $model.keepAwake) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Keep controller awake").font(.system(size: 13, weight: .medium))
@@ -227,6 +243,8 @@ struct MenuBarView: View {
             HStack {
                 Toggle("Open at login", isOn: Binding(get: { model.loginEnabled }, set: { model.setLogin($0) }))
                     .toggleStyle(.checkbox).font(.callout)
+                Toggle("Auto-update", isOn: $model.autoUpdate).toggleStyle(.checkbox).font(.callout)
+                    .help("Checks GitHub for a new release a few times a day and downloads it. Nothing else goes over the network.")
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }.glassButton().controlSize(.small)
             }
@@ -243,6 +261,14 @@ struct MenuBarView: View {
         if !model.permission { return "Needs keyboard access" }
         if let a = model.frontAgent { return "\(a.name) · ready" }
         return model.status == "Ready" ? "Open a terminal to start" : model.status
+    }
+    private var updateText: String? {
+        switch model.update {
+        case .idle: return nil
+        case .downloading(let v): return "Downloading CodePad \(v)…"
+        case .ready(let v): return "CodePad \(v) is ready"
+        case .failed(let why): return "Update: \(why)"
+        }
     }
     private var voiceText: String {
         switch model.voiceState {
@@ -294,6 +320,17 @@ struct Mapping: View {
                     Text(unavailable ? "—" : r.2 ?? "").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
                 }.opacity(unavailable ? 0.4 : 1)
             }
+            let fatalities = model.fatalities(agent).sorted { $0.key < $1.key }
+            if !fatalities.isEmpty {
+                Text("FATALITIES · HOLD \(n("L2")), THEN").font(.system(size: 10, weight: .semibold)).tracking(1.2).foregroundStyle(.secondary).padding(.top, 6)
+                ForEach(fatalities, id: \.key) { combo, entry in
+                    HStack(spacing: 12) {
+                        Text(model.padCombo(combo)).font(.system(size: 12, weight: .semibold, design: .rounded)).lineLimit(1)
+                        Text(entry.title).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer(minLength: 4)
+                    }
+                }
+            }
         }
     }
 }
@@ -317,7 +354,17 @@ struct MappingEditor: View {
                 .pickerStyle(.segmented).labelsHidden()
 
             ScrollView {
-                VStack(spacing: 6) { ForEach(Slot.all) { row($0, agent) } }.padding(12)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Slot.all) { row($0, agent) }
+                    Text("Fatalities").font(.system(size: 15, weight: .bold, design: .rounded)).padding(.top, 12)
+                    Text("Hold \(model.style.name("L2")), then press the combo. Use ↑ ↓ ← → \(["A", "X", "Y", "L1", "R1"].map(model.style.name).joined(separator: " ")); the first button can't be ← or →, which switch tabs.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    ForEach(model.fatalityCombos(agent), id: \.self) { fatalityRow($0, agent) }
+                    HStack(spacing: 10) {
+                        TextField("New combo, e.g. down down X", text: $model.newCombo).textFieldStyle(.roundedBorder).onSubmit { addFatality(agent) }
+                        Button("Add fatality") { addFatality(agent) }.glassButton()
+                    }
+                }.padding(12)
             }.glass(16)
 
             if let m = model.editorMessage { Text(m).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
@@ -325,8 +372,9 @@ struct MappingEditor: View {
                 Button("Import…") { model.importProfile() }.glassButton().noFocusRing()
                 Button("Export…") { model.exportProfile() }.glassButton()
                 Spacer()
-                Button("Reset \(agent.name)") { model.custom[agent.id] = nil; model.editorMessage = "\(agent.name) is back to the defaults" }
-                    .glassButton().disabled(model.custom[agent.id] == nil)
+                Button("Reset \(agent.name)") {
+                    model.custom[agent.id] = nil; model.fatalityBinds[agent.id] = nil; model.editorMessage = "\(agent.name) is back to the defaults"
+                }.glassButton().disabled(model.custom[agent.id] == nil && model.fatalityBinds[agent.id] == nil)
             }
         }
         .padding(.horizontal, 24).padding(.bottom, 22)
@@ -335,11 +383,7 @@ struct MappingEditor: View {
     }
 
     private func row(_ slot: Slot, _ agent: Agent) -> some View {
-        let bind = model.binding(slot, for: agent) ?? Bind(command: "")
-        let kind: BindKind = bind.keys != nil ? .keys : bind.text != nil ? .text : .command
-        let value = bind.keys ?? bind.text ?? bind.command ?? ""
-        let make = { (k: BindKind, v: String) -> Bind in k == .keys ? Bind(keys: v) : k == .text ? Bind(text: v) : Bind(command: v) }
-        let custom = model.isCustom(slot, for: agent), invalid = !value.isEmpty && bind.send == nil
+        let custom = model.isCustom(slot, for: agent)
         let name = slot.button.hasPrefix("D-pad") ? String(slot.button.suffix(1)) : model.style.name(slot.button)
         return HStack(spacing: 10) {
             Keycap(text: name).frame(width: 46)
@@ -347,15 +391,51 @@ struct MappingEditor: View {
                 Text(custom ? "Custom" : slot.action.title).font(.system(size: 13, weight: .medium))
                 Text("Default: \(agent.map[slot.action]?.label ?? "nothing")").font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }.frame(width: 190, alignment: .leading)
-            Picker("", selection: Binding(get: { kind }, set: { model.setBinding(make($0, value), slot, for: agent) })) {
-                ForEach(BindKind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.labelsHidden().frame(width: 104)
-            TextField(kind == .keys ? "ctrl+o" : "/command", text: Binding(get: { value }, set: { model.setBinding(make(kind, $0), slot, for: agent) }))
-                .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
-                .overlay(alignment: .trailing) { if invalid { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).padding(.trailing, 6).help("Unknown key name") } }
+            fields(model.binding(slot, for: agent) ?? Bind(command: "")) { model.setBinding($0, slot, for: agent) }
             Button { model.setBinding(nil, slot, for: agent) } label: { Image(systemName: "arrow.uturn.backward") }
                 .buttonStyle(.borderless).help("Back to default").opacity(custom ? 1 : 0).disabled(!custom)
         }
+    }
+
+    private func fatalityRow(_ combo: String, _ agent: Agent) -> some View {
+        let builtIn = Fatality.defaults(agent)[combo], changed = model.fatalityBinds[agent.id]?[combo] != nil
+        let bind = model.fatalityBind(combo, for: agent)
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(model.padCombo(combo)).font(.system(size: 13, weight: .semibold, design: .rounded))
+                Text(builtIn.map { bind.isEmpty ? "Off · was \($0.title)" : "Built in: \($0.title)" } ?? "Yours")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }.frame(width: 246, alignment: .leading)
+            fields(bind) { model.setFatality($0, combo, for: agent) }
+            Button { model.setFatality(nil, combo, for: agent) } label: { Image(systemName: builtIn == nil ? "trash" : "arrow.uturn.backward") }
+                .buttonStyle(.borderless).help(builtIn == nil ? "Delete" : "Back to built-in")
+                .opacity(builtIn == nil || changed ? 1 : 0).disabled(builtIn != nil && !changed)
+        }
+    }
+
+    /// Kind picker and value field for one binding. An empty value turns it off.
+    private func fields(_ bind: Bind, set: @escaping (Bind) -> Void) -> some View {
+        let kind: BindKind = bind.keys != nil ? .keys : bind.text != nil ? .text : .command
+        let value = bind.keys ?? bind.text ?? bind.command ?? ""
+        let make = { (k: BindKind, v: String) -> Bind in k == .keys ? Bind(keys: v) : k == .text ? Bind(text: v) : Bind(command: v) }
+        let invalid = !value.isEmpty && bind.send == nil
+        return HStack(spacing: 10) {
+            Picker("", selection: Binding(get: { kind }, set: { set(make($0, value)) })) {
+                ForEach(BindKind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.labelsHidden().frame(width: 104)
+            TextField(kind == .keys ? "ctrl+o" : "/command", text: Binding(get: { value }, set: { set(make(kind, $0)) }))
+                .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
+                .overlay(alignment: .trailing) { if invalid { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).padding(.trailing, 6).help("Unknown key name") } }
+        }
+    }
+
+    private func addFatality(_ agent: Agent) {
+        guard let combo = Fatality.parse(model.newCombo) else {
+            model.editorMessage = "A combo is 2–6 of ↑ ↓ ← → A X Y L1 R1 (or up, down…), not starting with ← or →."; return
+        }
+        guard model.fatalities(agent)[combo] == nil else { model.editorMessage = "\(model.padCombo(combo)) is already a fatality"; return }
+        model.setFatality(Bind(command: ""), combo, for: agent); model.newCombo = ""
+        model.editorMessage = "Added \(model.padCombo(combo)): now choose what it does"
     }
 }
 

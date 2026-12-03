@@ -138,7 +138,66 @@ struct TabChord {
         }
         return out
     }
+    /// A fatality took over this L2 hold: no dictation, no tab switching, a silent release.
+    mutating func claim() { mode = .switching; queued = nil }
     mutating func reset() { self = TabChord() }
+}
+
+// MARK: - Fatalities: hold L2, then a button combo
+
+enum Fatality {
+    /// Pad buttons a combo can use, and how a combo spells them. B (close tab) and the triggers stay out.
+    static let buttons: [String: String] = ["D-pad ↑": "↑", "D-pad ↓": "↓", "D-pad ←": "←", "D-pad →": "→",
+                                            "A": "A", "X": "X", "Y": "Y", "L1": "L1", "R1": "R1"]
+    private static let aliases: [String: String] = ["up": "↑", "down": "↓", "left": "←", "right": "→", "lb": "L1", "rb": "R1",
+                                                    "cross": "A", "✕": "A", "square": "X", "□": "X", "triangle": "Y", "△": "Y"]
+    /// "down down x", "↓ ↓ X" → "↓ ↓ X". Nil unless 2–6 known buttons that don't start with ← or →,
+    /// because L2 + ←/→ already switches tabs.
+    static func parse(_ text: String) -> String? {
+        let known = Set(buttons.values)
+        var out: [String] = []
+        for word in text.split(whereSeparator: { $0 == " " || $0 == "," }).map(String.init) {
+            let name = aliases[word.lowercased()] ?? word.uppercased()
+            guard known.contains(name) else { return nil }
+            out.append(name)
+        }
+        guard (2...6).contains(out.count), out[0] != "←", out[0] != "→" else { return nil }
+        return out.joined(separator: " ")
+    }
+
+    /// Built-in fatalities: a combo and the agent's menu command it runs, where the agent has one.
+    static let starters: [(combo: String, titles: [String])] = [
+        ("↓ ↓ X", ["Compact"]), ("↑ ↑ Y", ["Copy response"]), ("↓ ← A", ["Rewind", "Undo"]), ("↑ ↓ ↑ ↓ A", ["Status", "Session info"])]
+    static func defaults(_ agent: Agent) -> [String: MenuEntry] {
+        var out: [String: MenuEntry] = [:]
+        for s in starters { if let e = agent.menu.first(where: { s.titles.contains($0.title) }) { out[s.combo] = e } }
+        return out
+    }
+}
+
+enum ComboResult: Equatable { case fire(String), miss(String) }
+
+/// The buttons pressed during one L2 hold. A combo fires as soon as nothing longer could still match;
+/// one that is the start of a longer combo fires when L2 is released.
+struct ComboInput {
+    private(set) var inputs: [String] = []
+    private var done = false
+    var active: Bool { !inputs.isEmpty }
+
+    mutating func press(_ input: String, combos: Set<String>) -> ComboResult? {
+        guard !done else { return nil }
+        inputs.append(input)
+        let s = inputs.joined(separator: " "), longer = combos.contains { $0.hasPrefix(s + " ") }
+        if longer { return nil }
+        done = true
+        return combos.contains(s) ? .fire(s) : .miss(s)
+    }
+    mutating func release(combos: Set<String>) -> ComboResult? {
+        defer { self = ComboInput() }
+        guard !done, active else { return nil }
+        let s = inputs.joined(separator: " ")
+        return combos.contains(s) ? .fire(s) : .miss(s)
+    }
 }
 
 // MARK: - Keys
@@ -211,6 +270,7 @@ struct Bind: Codable, Hashable {
         if let k = keys, command == nil, text == nil, let strokes = KeyNames.parse(k) { return .keys(strokes) }
         return nil
     }
+    var isEmpty: Bool { (command ?? text ?? keys ?? "").isEmpty }
     init(command: String? = nil, text: String? = nil, keys: String? = nil) { self.command = command; self.text = text; self.keys = keys }
     init(_ send: Send) {
         switch send {
@@ -239,6 +299,8 @@ struct Profile: Codable, Equatable {
     var codepad = 1
     var name: String
     var agents: [String: [String: Bind]]
+    /// Per agent, combo ("↓ ↓ X") → binding. An empty binding turns a built-in fatality off.
+    var fatalities: [String: [String: Bind]]? = nil
 
     enum ImportError: LocalizedError {
         case notAProfile, invalid([String])
@@ -256,6 +318,12 @@ struct Profile: Codable, Equatable {
         for (agent, binds) in p.agents {
             guard Agent.all.contains(where: { $0.id == agent }) else { bad.append("agent \(agent)"); continue }
             for (slot, bind) in binds where Slot.named(slot) == nil || bind.send == nil { bad.append("\(agent).\(slot)") }
+        }
+        for (agent, combos) in p.fatalities ?? [:] {
+            guard Agent.all.contains(where: { $0.id == agent }) else { bad.append("agent \(agent)"); continue }
+            for (combo, bind) in combos where Fatality.parse(combo) != combo || (bind.send == nil && !bind.isEmpty) {
+                bad.append("\(agent) fatality \(combo)")
+            }
         }
         if !bad.isEmpty { throw ImportError.invalid(bad.sorted()) }
         return p
@@ -376,6 +444,20 @@ enum PadStyle { case xbox, playstation
             return ["L1": "LB", "R1": "RB", "L2": "LT", "R2": "RT", "L3": "LS", "R3": "RS", "Menu": "☰", "View": "⧉"][button] ?? button
         }
         return ["A": "✕", "B": "○", "X": "□", "Y": "△", "Menu": "Options", "View": "Create"][button] ?? button
+    }
+}
+
+// MARK: - Versions
+
+enum Version {
+    /// "2.10" is newer than "2.9.1"; missing parts count as 0.
+    static func isNewer(_ a: String, than b: String) -> Bool {
+        let x = a.split(separator: ".").map { Int($0) ?? 0 }, y = b.split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(x.count, y.count) {
+            let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0
+            if p != q { return p > q }
+        }
+        return false
     }
 }
 
