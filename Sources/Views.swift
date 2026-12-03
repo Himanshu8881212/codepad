@@ -142,11 +142,44 @@ struct Onboarding: View {
 
 // MARK: - Menu bar popover
 
+/// A leading-aligned column as wide as its widest control. Rows marked `.wraps()` (prose, status text) never set
+/// the width: they get the column's width and wrap or truncate inside it. So the panel fits its content in every
+/// state, with no hard-coded width to overflow and get clipped.
+struct PanelStack: Layout {
+    var spacing: CGFloat
+    private struct Wraps: LayoutValueKey { static let defaultValue = false }
+    private func width(_ views: Subviews) -> CGFloat {
+        views.filter { !$0[Wraps.self] }.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+    }
+    private func heights(_ views: Subviews, _ w: CGFloat) -> [CGFloat] {
+        views.map { v in
+            let h = v.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
+            return v[Wraps.self] ? h : min(h, v.sizeThatFits(.unspecified).height)
+        }
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = width(subviews), hs = heights(subviews, w)
+        return CGSize(width: w, height: hs.reduce(0, +) + spacing * CGFloat(max(hs.count - 1, 0)))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for (v, h) in zip(subviews, heights(subviews, bounds.width)) {
+            v.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: h))
+            y += h + spacing
+        }
+    }
+    static func wraps<V: View>(_ v: V) -> some View { v.layoutValue(key: Wraps.self, value: true) }
+}
+extension View {
+    /// Inside a PanelStack: take the column's width (wrap prose) instead of widening it.
+    func wraps() -> some View { PanelStack.wraps(fixedSize(horizontal: false, vertical: true)) }
+}
+
 struct MenuBarView: View {
     @ObservedObject var model: AppModel
     var resized: (CGSize) -> Void = { _ in }
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        PanelStack(spacing: 14) {
             HStack(spacing: 12) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 40, height: 40)
                 VStack(alignment: .leading, spacing: 1) {
@@ -163,7 +196,7 @@ struct MenuBarView: View {
                 tile("mic.fill", voiceText, ok: model.voiceState == .ready && model.micAllowed)
                 if !model.permission { fix("Keyboard access is off", "Allow", model.requestAccessibility) }
                 if !model.micAllowed { fix("Microphone is off", "Allow", model.requestMic) }
-            }
+            }.wraps()   // tile text truncates to the panel's width instead of setting it
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("When the terminal doesn't say").font(.caption).foregroundStyle(.secondary)
@@ -172,14 +205,14 @@ struct MenuBarView: View {
                 }.pickerStyle(.segmented).labelsHidden()
             }
 
-            Button { model.showControls.toggle() } label: {   // no SwiftUI animation: the popover animates its own resize
+            Button { model.showControls.toggle() } label: {
                 HStack { Text("Controls").font(.system(size: 13, weight: .semibold)); Spacer()
                     Image(systemName: "chevron.right").rotationEffect(.degrees(model.showControls ? 90 : 0)) }
                     .contentShape(Rectangle())
             }.buttonStyle(.plain).noFocusRing()
             if model.showControls {
                 ScrollView { Mapping(model: model, agent: model.agent).padding(14) }
-                    .frame(height: 300).glass(16)
+                    .frame(height: 300).glass(16).wraps()
                 Button("Customize controls…") { model.editAgentID = model.agent.id; model.openEditor?() }.glassButton().controlSize(.small)
             }
 
@@ -187,8 +220,8 @@ struct MenuBarView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Keep controller awake").font(.system(size: 13, weight: .medium))
                     Text("A faint buzz when idle, so it never switches off.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            }.toggleStyle(.switch).controlSize(.small)
+                }.frame(maxWidth: .infinity, alignment: .leading)   // switch sits on the right edge, like the others
+            }.toggleStyle(.switch).controlSize(.small).wraps()
 
             Divider().opacity(0.5)
             HStack {
@@ -198,10 +231,9 @@ struct MenuBarView: View {
                 Button("Quit") { NSApp.terminate(nil) }.glassButton().controlSize(.small)
             }
             Text("Voice: Phonon-2 by Fermion Research (CC BY 4.0), from NVIDIA Parakeet TDT 0.6B v3.")
-                .font(.system(size: 9)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 9)).foregroundStyle(.tertiary).wraps()
         }
         .padding(18)
-        .frame(width: 340)
         .fixedSize()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { resized($0) }
     }

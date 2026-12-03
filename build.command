@@ -26,6 +26,10 @@ APP="$OUT/CodePad.app"; RES="$APP/Contents/Resources"; mkdir -p "$APP/Contents/M
 cp Info.plist "$APP/Contents/"; cp Resources/AppIcon.icns "$RES/"
 xcrun swiftc "${FLAGS[@]}" -O Sources/*.swift "${LINK[@]}" -o "$APP/Contents/MacOS/CodePad"
 
+echo "› Menu-bar panel layout, every state"
+xcrun swiftc "${FLAGS[@]}" -parse-as-library $(ls Sources/*.swift | grep -v /Main.swift) Tests/PanelLayout.swift "${LINK[@]}" -o "$OUT/panel-layout"
+"$OUT/panel-layout" ${PANEL_PNG:-}
+
 echo "› Voice model (precompiled, so the app never compiles it)"
 cp "$MODEL"/{manifest.json,decoder.bin,LICENSE-WEIGHTS-CC-BY-4.0.txt,NOTICE} "$RES/Phonon-2/"
 xcrun swiftc "${FLAGS[@]}" Tools/CompileModel.swift -o "$OUT/compile-model"
@@ -36,6 +40,6 @@ codesign --force --sign - "$APP" && codesign --verify "$APP"
 echo "› DMG"
 STAGE="$OUT/dmg"; mkdir -p "$STAGE"; cp -R "$APP" "$STAGE/"; ln -s /Applications "$STAGE/Applications"
 hdiutil create -quiet -volname "CodePad $VERSION" -srcfolder "$STAGE" -format UDZO "$OUT/CodePad-$VERSION.dmg"
-rm -rf "$STAGE" "$OUT/tests" "$OUT/compile-model" "$MODS"
+rm -rf "$STAGE" "$OUT/tests" "$OUT/panel-layout" "$OUT/compile-model" "$MODS"
 du -sh "$APP" "$OUT/CodePad-$VERSION.dmg"
 echo "Done: $PWD/$OUT/CodePad-$VERSION.dmg"
