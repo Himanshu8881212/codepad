@@ -144,6 +144,7 @@ struct Onboarding: View {
 
 struct MenuBarView: View {
     @ObservedObject var model: AppModel
+    var resized: (CGSize) -> Void = { _ in }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
@@ -201,7 +202,8 @@ struct MenuBarView: View {
         }
         .padding(18)
         .frame(width: 340)
-        .fixedSize(horizontal: false, vertical: true)   // one definite size, so the popover never re-negotiates it
+        .fixedSize()
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { resized($0) }
     }
 
     private var headline: String {

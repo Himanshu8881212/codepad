@@ -17,9 +17,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength); self.item = item
         item.button?.target = self; item.button?.action = #selector(togglePopover)
-        popover.behavior = .transient; popover.animates = true
-        let host = NSHostingController(rootView: MenuBarView(model: model))
-        host.sizingOptions = [.preferredContentSize]   // popover takes SwiftUI's size before it is placed
+        popover.behavior = .transient; popover.animates = false
+        // The popover is sized only from SwiftUI's measured size; letting the hosting controller negotiate it
+        // left the content offset sideways and clipped.
+        let host = NSHostingController(rootView: MenuBarView(model: model) { [weak self] size in
+            if self?.popover.contentSize != size { self?.popover.contentSize = size }
+        })
+        host.sizingOptions = []
         popover.contentViewController = host
         model.onChange = { [weak self] in self?.refresh() }
         model.openEditor = { [weak self] in self?.showEditor() }
@@ -59,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func openPopover() {
         guard let b = item?.button else { return }
         NSApp.activate(ignoringOtherApps: true)
+        if let v = popover.contentViewController?.view { popover.contentSize = v.fittingSize }   // right size before the first frame
         popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
     }
     @objc private func togglePopover() { popover.isShown ? popover.performClose(nil) : openPopover() }
