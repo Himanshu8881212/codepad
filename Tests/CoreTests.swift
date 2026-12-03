@@ -82,6 +82,10 @@ struct CoreTests {
         check(Agent.named("nope").id == "claude", "fallback agent")
         check(PadStyle.playstation.name("A") == "✕" && PadStyle.xbox.name("L1") == "LB", "pad names")
 
+        // Updates: numeric version order.
+        check(Version.isNewer("2.3", than: "2.2.1") && Version.isNewer("2.10.0", than: "2.9.9") && Version.isNewer("3", than: "2.99"), "newer")
+        check(!Version.isNewer("2.2.1", than: "2.2.1") && !Version.isNewer("2.2", than: "2.2.0") && !Version.isNewer("2.2.0", than: "2.2.1"), "not newer")
+
         // Custom bindings: key names round-trip, profiles validate, bad input is rejected by name.
         check(KeyNames.parse("ctrl+x ctrl+s") == [Stroke(code: Key.x, mods: .ctrl), Stroke(code: Key.s, mods: .ctrl)], "key chords")
         check(KeyNames.parse("Shift+Tab") == [Stroke(code: Key.tab, mods: .shift)] && KeyNames.parse("escape") == [Stroke(code: Key.escape)], "aliases")

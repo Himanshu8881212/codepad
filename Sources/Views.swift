@@ -216,6 +216,18 @@ struct MenuBarView: View {
                 Button("Customize controls…") { model.editAgentID = model.agent.id; model.openEditor?() }.glassButton().controlSize(.small)
             }
 
+            if let text = updateText {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.accentColor)
+                    Text(text).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).help(text)
+                    Spacer(minLength: 4)
+                    if case .ready = model.update {
+                        Button("Restart") { model.updater.installAndRestart() }.glassButton(prominent: true).controlSize(.small)
+                            .help("Installs the update and reopens CodePad. macOS then asks for keyboard access again.")
+                    }
+                }.wraps()
+            }
+
             Toggle(isOn: $model.keepAwake) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Keep controller awake").font(.system(size: 13, weight: .medium))
@@ -227,6 +239,8 @@ struct MenuBarView: View {
             HStack {
                 Toggle("Open at login", isOn: Binding(get: { model.loginEnabled }, set: { model.setLogin($0) }))
                     .toggleStyle(.checkbox).font(.callout)
+                Toggle("Auto-update", isOn: $model.autoUpdate).toggleStyle(.checkbox).font(.callout)
+                    .help("Checks GitHub for a new release a few times a day and downloads it. Nothing else goes over the network.")
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }.glassButton().controlSize(.small)
             }
@@ -243,6 +257,14 @@ struct MenuBarView: View {
         if !model.permission { return "Needs keyboard access" }
         if let a = model.frontAgent { return "\(a.name) · ready" }
         return model.status == "Ready" ? "Open a terminal to start" : model.status
+    }
+    private var updateText: String? {
+        switch model.update {
+        case .idle: return nil
+        case .downloading(let v): return "Downloading CodePad \(v)…"
+        case .ready(let v): return "CodePad \(v) is ready"
+        case .failed(let why): return "Update: \(why)"
+        }
     }
     private var voiceText: String {
         switch model.voiceState {

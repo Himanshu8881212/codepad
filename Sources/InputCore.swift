@@ -379,6 +379,20 @@ enum PadStyle { case xbox, playstation
     }
 }
 
+// MARK: - Versions
+
+enum Version {
+    /// "2.10" is newer than "2.9.1"; missing parts count as 0.
+    static func isNewer(_ a: String, than b: String) -> Bool {
+        let x = a.split(separator: ".").map { Int($0) ?? 0 }, y = b.split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(x.count, y.count) {
+            let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0
+            if p != q { return p > q }
+        }
+        return false
+    }
+}
+
 // MARK: - Terminals
 
 enum Terminals {
