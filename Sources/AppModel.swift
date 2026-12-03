@@ -24,6 +24,11 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(keepAwake, forKey: "keepAwake"); if keepAwake, let p = pad { nudge.send(p) } }   // feel it once when turned on
     }
     @Published var loginEnabled = SMAppService.mainApp.status == .enabled
+    @Published var update = Updater.State.idle
+    @Published var autoUpdate = UserDefaults.standard.object(forKey: "autoUpdate") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoUpdate, forKey: "autoUpdate"); if autoUpdate { updater.start() } else { updater.stop() } }
+    }
+    let updater = Updater()
     @Published var agentID = UserDefaults.standard.string(forKey: "agent") ?? "claude" {
         didSet { UserDefaults.standard.set(agentID, forKey: "agent"); refreshFront() }
     }
@@ -68,6 +73,7 @@ final class AppModel: ObservableObject {
             self?.refreshFront()
         }
         attachController()
+        updater.onChange = { [weak self] in guard let self else { return }; self.update = self.updater.state; self.onChange?() }
         voice.onChange = { [weak self] in guard let self else { return }; self.voiceState = self.voice.state; self.onChange?() }
         voice.load()
         // 60 Hz drives time-based gestures (tap windows, holds, stick repeat). Button edges also arrive via callback.
