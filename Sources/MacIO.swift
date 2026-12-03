@@ -62,11 +62,12 @@ func padStyle(_ c: GCController?) -> PadStyle {
 final class Nudge {
     private var engine: CHHapticEngine?
     private weak var owner: GCController?
-    func send(_ c: GCController) {
+    /// Defaults to a barely-felt tick; a fatality asks for a full-strength rumble.
+    func send(_ c: GCController, intensity: Float = 0.2, duration: TimeInterval = 0.04) {
         if owner !== c { engine?.stop(); engine = c.haptics?.createEngine(withLocality: .default); owner = c }
         guard let engine else { return }
-        let tick = CHHapticEvent(eventType: .hapticContinuous, parameters: [CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.2)],
-                                 relativeTime: 0, duration: 0.04)
+        let tick = CHHapticEvent(eventType: .hapticContinuous, parameters: [CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity)],
+                                 relativeTime: 0, duration: duration)
         do { try engine.start(); try engine.makePlayer(with: CHHapticPattern(events: [tick], parameters: [])).start(atTime: CHHapticTimeImmediate) }
         catch { engine.stop(); self.engine = nil; owner = nil }    // recreate on the next nudge
     }

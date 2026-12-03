@@ -67,6 +67,18 @@ The first launch prepares the voice model for the Neural Engine (about a minute,
 
 Actions an agent doesn't have are greyed out in the app.
 
+### Fatalities
+Hold **LT / L2**, then press a button combo. The combo runs a command, the way a fighting game fatality finishes a match. The pad rumbles at full strength when one lands.
+
+| Combo (while holding LT / L2) | Built-in |
+|---|---|
+| ↓ ↓ X | Compact |
+| ↑ ↑ Y | Copy response |
+| ↓ ← A | Rewind (Claude Code) · Undo (OpenCode) |
+| ↑ ↓ ↑ ↓ A | Status |
+
+Combos use ↑ ↓ ← → A X Y LB RB, 2 to 6 presses. They can't start with ← or →, which switch tabs. Starting a combo cancels dictation, so nothing you said is typed. Add your own, change or turn off the built-ins in **Customize controls…**. Fatalities are saved in profiles too.
+
 
 ### Customize and share
 Menu bar → **Controls** → **Customize controls…** Every action button (X, Y, D-pad, RT, LB, RB, LS, RS) can be remapped per agent:
@@ -91,6 +103,8 @@ Menu bar → **Controls** → **Customize controls…** Every action button (X, 
   }
 }
 ```
+
+Fatalities go under `"fatalities"`, per agent: `"fatalities": { "claude": { "↑ ↓ Y": { "command": "/review" } } }`. An empty binding turns a built-in off.
 
 Buttons: `X Y up down left right RT LB RB LS RS`. Agents: `claude codex opencode pi`. Made a great one? Share it in [Discussions](https://github.com/Himanshu8881212/codepad/discussions) or add it to [`profiles/`](profiles) with a PR.
 
