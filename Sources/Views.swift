@@ -83,7 +83,6 @@ struct Onboarding: View {
         .animation(.smooth(duration: 0.35), value: model.step)
         .onChange(of: model.permission) { _, on in if on && model.step == 1 { next() } }
         .onChange(of: model.micAllowed) { _, on in if on && model.step == 2 { next() } }
-        .onChange(of: model.lastInput) { _, key in if model.step == 3 && key == model.style.name("A") { finish() } }
     }
 
     private var welcome: some View {
