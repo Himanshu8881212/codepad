@@ -35,7 +35,10 @@ private struct Keycap: View {
     let text: String
     var body: some View {
         Text(text).font(.system(size: 11, weight: .semibold, design: .rounded)).lineLimit(1)
-            .padding(.horizontal, 8).frame(minWidth: 30, minHeight: 22).glass(7).fixedSize()
+            .padding(.horizontal, 8).frame(minWidth: 30, minHeight: 22)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.background.opacity(0.7)))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.primary.opacity(0.12)))
+            .shadow(color: .black.opacity(0.12), radius: 0.5, y: 1).fixedSize()
     }
 }
 
@@ -89,7 +92,7 @@ struct Onboarding: View {
         VStack(spacing: 18) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 150, height: 150)
                 .shadow(color: .cyan.opacity(0.35), radius: 30, y: 10)
-            Text("CodePad").font(.system(size: 40, weight: .bold, design: .rounded))
+            Text("CodePad").font(.system(size: 40, weight: .semibold))
             Text("Code with a controller.\nClaude Code, Codex, OpenCode and Pi.").font(.title3).multilineTextAlignment(.center).foregroundStyle(.secondary)
             big("Get Started") { next() }.padding(.top, 14)
         }
@@ -99,7 +102,7 @@ struct Onboarding: View {
                       action: @escaping () -> Void, skippable: Bool = false) -> some View {
         VStack(spacing: 18) {
             hero(done ? "checkmark" : symbol, done: done)
-            Text(title).font(.system(size: 28, weight: .bold, design: .rounded)).multilineTextAlignment(.center)
+            Text(title).font(.system(size: 28, weight: .semibold)).multilineTextAlignment(.center)
             Text(text).font(.title3).multilineTextAlignment(.center).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
             if done { big("Continue") { next() }.padding(.top, 10) }
             else {
@@ -114,7 +117,7 @@ struct Onboarding: View {
         return VStack(spacing: 18) {
             hero("gamecontroller.fill", done: connected)
             Text(connected ? "Press \(model.style.name("A")) to start" : "Connect your controller")
-                .font(.system(size: 28, weight: .bold, design: .rounded))
+                .font(.system(size: 28, weight: .semibold))
             Text(connected ? "\(model.controller!) is ready. CodePad now lives in your menu bar."
                            : "Xbox or PlayStation. Hold its pairing button, then choose it in Bluetooth.")
                 .font(.title3).multilineTextAlignment(.center).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -180,87 +183,176 @@ struct MenuBarView: View {
     var resized: (CGSize) -> Void = { _ in }
     var body: some View {
         PanelStack(spacing: 14) {
-            HStack(spacing: 12) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 40, height: 40)
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("CodePad").font(.system(size: 17, weight: .bold, design: .rounded))
-                        Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                            .font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(.tertiary)
-                    }
-                    Text(headline).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            header.wraps()   // status text changes with state; it must not change the width
+            if !model.permission { fix("Keyboard access", "Needed to press keys in your terminal", model.requestAccessibility).wraps() }
+            if !model.micAllowed { fix("Microphone", "Needed to hear you", model.requestMic).wraps() }
+            devices.wraps()
+            if let text = updateText { update(text).wraps() }
+
+            section("Default agent") {
+                VStack(alignment: .leading, spacing: 7) {
+                    Picker("Default agent", selection: $model.agentID) {
+                        ForEach(Agent.all) { Text($0.name).tag($0.id) }
+                    }.pickerStyle(.segmented).labelsHidden().controlSize(.small)
+                    Text("Used when the terminal doesn't say which agent it runs")
+                        .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                }.padding(.vertical, 10)
+            }.frame(width: 330)   // the one row that sets the panel's width, as wide as VoicePad's
+
+            section("Controls") {
+                Button { model.showControls.toggle() } label: {
+                    HStack {
+                        Text(model.agent.name).font(.system(size: 13))
+                        Spacer()
+                        Text(model.showControls ? "Hide" : "Show").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(model.showControls ? 90 : 0))
+                    }.frame(minHeight: 36).contentShape(Rectangle())
+                }.buttonStyle(.plain).noFocusRing()
+                if model.showControls {
+                    divider
+                    ScrollView { Mapping(model: model, agent: model.agent).padding(.vertical, 12) }.frame(height: 240)
+                    divider
+                    HStack {
+                        Spacer()
+                        Button("Customize controls…") { model.editAgentID = model.agent.id; model.openEditor?() }
+                            .glassButton().controlSize(.small)
+                    }.padding(.vertical, 10)
                 }
-                Spacer()
-                Toggle("", isOn: Binding(get: { !model.paused }, set: { model.setPaused(!$0) })).toggleStyle(.switch).labelsHidden().noFocusRing()
-                    .help(model.paused ? "Paused" : "On")
-            }
+            }.wraps()
 
-            VStack(spacing: 8) {
-                tile("gamecontroller.fill", model.controller ?? "No controller", ok: model.controller != nil)
-                tile("mic.fill", voiceText, ok: model.voiceState == .ready && model.micAllowed)
-                if !model.permission { fix("Keyboard access is off", "Allow", model.requestAccessibility) }
-                if !model.micAllowed { fix("Microphone is off", "Allow", model.requestMic) }
-            }.wraps()   // tile text truncates to the panel's width instead of setting it
+            if !model.showControls { section("General") {
+                row("CodePad on", model.paused ? "Paused: the controller does nothing" : nil) {
+                    Toggle("", isOn: Binding(get: { !model.paused }, set: { model.setPaused(!$0) })).labelsHidden()
+                }
+                divider
+                row("Keep controller awake", "A faint buzz when idle, so it never switches off") { Toggle("", isOn: $model.keepAwake).labelsHidden() }
+                divider
+                row("Open at login") { Toggle("", isOn: Binding(get: { model.loginEnabled }, set: { model.setLogin($0) })).labelsHidden() }
+                divider
+                row("Auto-update", "Checks GitHub for new releases. Nothing else goes online") { Toggle("", isOn: $model.autoUpdate).labelsHidden() }
+            }.wraps() }   // hidden while the controls list is open, so the panel fits a 13" screen
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("When the terminal doesn't say").font(.caption).foregroundStyle(.secondary)
-                Picker("Default agent", selection: $model.agentID) {
-                    ForEach(Agent.all) { Text($0.name).tag($0.id) }
-                }.pickerStyle(.segmented).labelsHidden()
-            }
-
-            Button { model.showControls.toggle() } label: {
-                HStack { Text("Controls").font(.system(size: 13, weight: .semibold)); Spacer()
-                    Image(systemName: "chevron.right").rotationEffect(.degrees(model.showControls ? 90 : 0)) }
-                    .contentShape(Rectangle())
-            }.buttonStyle(.plain).noFocusRing()
-            if model.showControls {
-                ScrollView { Mapping(model: model, agent: model.agent).padding(14) }
-                    .frame(height: 300).glass(16).wraps()
-                Button("Customize controls…") { model.editAgentID = model.agent.id; model.openEditor?() }.glassButton().controlSize(.small)
-            }
-
-            if let text = updateText {
-                HStack(spacing: 10) {
-                    Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.accentColor)
-                    Text(text).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).help(text)
-                    Spacer(minLength: 4)
-                    if case .ready = model.update {
-                        Button("Restart") { model.updater.installAndRestart() }.glassButton(prominent: true).controlSize(.small)
-                            .help("Installs the update and reopens CodePad. macOS then asks for keyboard access again.")
-                    }
-                }.wraps()
-            }
-
-            Toggle(isOn: $model.keepAwake) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Keep controller awake").font(.system(size: 13, weight: .medium))
-                    Text("A faint buzz when idle, so it never switches off.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }.frame(maxWidth: .infinity, alignment: .leading)   // switch sits on the right edge, like the others
-            }.toggleStyle(.switch).controlSize(.small).wraps()
-
-            Divider().opacity(0.5)
-            HStack {
-                Toggle("Open at login", isOn: Binding(get: { model.loginEnabled }, set: { model.setLogin($0) }))
-                    .toggleStyle(.checkbox).font(.callout)
-                Toggle("Auto-update", isOn: $model.autoUpdate).toggleStyle(.checkbox).font(.callout)
-                    .help("Checks GitHub for a new release a few times a day and downloads it. Nothing else goes over the network.")
-                Spacer()
-                Button("Quit") { NSApp.terminate(nil) }.glassButton().controlSize(.small)
-            }
-            Text("Voice: Phonon-2 by Fermion Research (CC BY 4.0), from NVIDIA Parakeet TDT 0.6B v3.")
-                .font(.system(size: 9)).foregroundStyle(.tertiary).wraps()
+            HStack(alignment: .firstTextBaseline) {
+                Text("On device · Phonon-2 by Fermion Research (CC BY 4.0), from NVIDIA Parakeet TDT 0.6B v3")
+                    .font(.system(size: 10)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button("Quit") { NSApp.terminate(nil) }.glassButton().controlSize(.small).keyboardShortcut("q")
+            }.wraps()
         }
+        .toggleStyle(.switch).controlSize(.small)
         .padding(18)
         .fixedSize()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { resized($0) }
     }
 
+    private var header: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: "gamecontroller.fill").font(.system(size: 12, weight: .semibold))
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(.primary.opacity(0.07)))
+            VStack(alignment: .leading, spacing: 0) {
+                Text("CodePad").font(.system(size: 14, weight: .semibold))
+                Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                    .font(.system(size: 10.5)).foregroundStyle(.tertiary)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                Circle().fill(dot).frame(width: 6, height: 6)
+                Text(headline).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .padding(.horizontal, 9).padding(.vertical, 4)
+            .background(Capsule().fill(.primary.opacity(0.05)))
+        }
+    }
+
+    /// Controller and voice, each with its glyph set like a keycap, as VoicePad shows its keys.
+    private var devices: some View {
+        VStack(spacing: 0) {
+            device("gamecontroller", "Controller", model.controller ?? "Connect an Xbox or PlayStation controller", ok: model.controller != nil)
+            divider.padding(.leading, 48)
+            device("waveform", "Voice", voiceText, ok: model.voiceState == .ready && model.micAllowed)
+        }
+        .padding(.horizontal, 12)
+        .background(card)
+    }
+
+    private func device(_ symbol: String, _ title: String, _ detail: String, ok: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 15))
+                .frame(width: 36, height: 36)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.background.opacity(0.7)))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.primary.opacity(0.12)))
+                .shadow(color: .black.opacity(0.12), radius: 0.5, y: 1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).help(detail)
+            }
+            Spacer(minLength: 4)
+            Circle().fill(ok ? Color.green : Color.secondary.opacity(0.4)).frame(width: 6, height: 6)
+        }.padding(.vertical, 10)
+    }
+
+    private func update(_ text: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.accentColor)
+            Text(text).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).help(text)
+            Spacer(minLength: 4)
+            if case .ready = model.update {
+                Button("Restart") { model.updater.installAndRestart() }.glassButton(prominent: true).controlSize(.small)
+                    .help("Installs the update and reopens CodePad")
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.accentColor.opacity(0.08)))
+    }
+
+    private var card: some View { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.primary.opacity(0.045)) }
+
+    private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.tertiary)
+                .padding(.leading, 2)
+            VStack(alignment: .leading, spacing: 0) { content() }
+                .padding(.horizontal, 12)
+                .background(card)
+        }
+    }
+    private func row<C: View>(_ title: String, _ detail: String? = nil, @ViewBuilder _ control: () -> C) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 13))
+                if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true) }
+            }
+            Spacer(minLength: 12); control()
+        }.frame(minHeight: 36).padding(.vertical, detail == nil ? 0 : 6)
+    }
+    private var divider: some View { Rectangle().fill(.primary.opacity(0.07)).frame(height: 1) }
+
+    private func fix(_ title: String, _ detail: String, _ action: @escaping () -> Void) -> some View {
+        HStack(spacing: 10) {
+            Circle().fill(.orange).frame(width: 6, height: 6)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 13, weight: .medium))
+                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Allow", action: action).glassButton(prominent: true).controlSize(.small)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.orange.opacity(0.08)))
+    }
+
     private var headline: String {
         if model.paused { return "Paused" }
-        if !model.permission { return "Needs keyboard access" }
+        if !model.permission || !model.micAllowed { return "Needs access" }
         if let a = model.frontAgent { return "\(a.name) · ready" }
-        return model.status == "Ready" ? "Open a terminal to start" : model.status
+        return model.status == "Ready" ? "Ready" : model.status
+    }
+    private var dot: Color {
+        if model.paused { return .secondary }
+        if !model.permission || !model.micAllowed { return .orange }
+        return model.controller != nil ? .green : .orange
     }
     private var updateText: String? {
         switch model.update {
@@ -272,22 +364,10 @@ struct MenuBarView: View {
     }
     private var voiceText: String {
         switch model.voiceState {
-        case .loading: return "Preparing voice… (once, ~1 min)"
-        case .ready: return model.micAllowed ? "Voice on-device" : "Voice needs the microphone"
-        case .failed(let why): return "Voice unavailable · \(why)"
+        case .loading: return "Preparing, once, about a minute"
+        case .ready: return model.micAllowed ? "Hold \(model.style.name("L2")) to talk · on device" : "Needs the microphone"
+        case .failed(let why): return why
         }
-    }
-    private func tile(_ symbol: String, _ text: String, ok: Bool) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol).frame(width: 20).foregroundStyle(ok ? Color.accentColor : Color.secondary)
-            Text(text).font(.system(size: 13, weight: .medium)).lineLimit(1)
-            Spacer()
-            Circle().fill(ok ? Color.green : Color.secondary.opacity(0.4)).frame(width: 8, height: 8)
-        }
-        .padding(.horizontal, 12).frame(height: 38).glass(12)
-    }
-    private func fix(_ text: String, _ button: String, _ action: @escaping () -> Void) -> some View {
-        HStack { Text(text).foregroundStyle(.orange).font(.callout); Spacer(); Button(button, action: action).glassButton().controlSize(.small) }
     }
 }
 
@@ -310,7 +390,7 @@ struct Mapping: View {
                  ("\(n("L2")) + ←/→", "Switch tab", "⌃⇥ / ⌃⇧⇥"), ("\(n("L2")) + \(n("B"))", "Close tab", "⌘W"),
                  (n("Menu"), "Tap: more · hold: new \(agent.name)", nil)]
         return VStack(alignment: .leading, spacing: 9) {
-            Text(agent.name.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(1.2).foregroundStyle(.secondary)
+            Text(agent.name.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.tertiary)
             ForEach(rows.indices, id: \.self) { i in
                 let r = rows[i], unavailable = r.2 == nil && i >= 4 && i < 4 + Slot.all.count
                 HStack(spacing: 12) {
@@ -322,7 +402,7 @@ struct Mapping: View {
             }
             let fatalities = model.fatalities(agent).sorted { $0.key < $1.key }
             if !fatalities.isEmpty {
-                Text("FATALITIES · HOLD \(n("L2")), THEN").font(.system(size: 10, weight: .semibold)).tracking(1.2).foregroundStyle(.secondary).padding(.top, 6)
+                Text("FATALITIES · HOLD \(n("L2")), THEN").font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.tertiary).padding(.top, 6)
                 ForEach(fatalities, id: \.key) { combo, entry in
                     HStack(spacing: 12) {
                         Text(model.padCombo(combo)).font(.system(size: 12, weight: .semibold, design: .rounded)).lineLimit(1)
@@ -346,7 +426,7 @@ struct MappingEditor: View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34)
-                Text("Customize controls").font(.system(size: 22, weight: .bold, design: .rounded))
+                Text("Customize controls").font(.system(size: 22, weight: .semibold))
             }.padding(.top, 22)
             Text("**Command** is typed then sent (/review, /my-skill). **Text** is typed and left for your voice (/goal ). **Keys** is a shortcut (ctrl+o, shift+tab, esc).")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -356,7 +436,7 @@ struct MappingEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Slot.all) { row($0, agent) }
-                    Text("Fatalities").font(.system(size: 15, weight: .bold, design: .rounded)).padding(.top, 12)
+                    Text("Fatalities").font(.system(size: 15, weight: .semibold)).padding(.top, 12)
                     Text("Hold \(model.style.name("L2")), then press the combo. Use ↑ ↓ ← → \(["A", "X", "Y", "L1", "R1"].map(model.style.name).joined(separator: " ")); the first button can't be ← or →, which switch tabs.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     ForEach(model.fatalityCombos(agent), id: \.self) { fatalityRow($0, agent) }
@@ -365,7 +445,7 @@ struct MappingEditor: View {
                         Button("Add fatality") { addFatality(agent) }.glassButton()
                     }
                 }.padding(12)
-            }.glass(16)
+            }.background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.primary.opacity(0.045)))
 
             if let m = model.editorMessage { Text(m).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
             HStack {
@@ -448,11 +528,11 @@ struct CommandPanel: View {
             switch model.panel {
             case .confirm(let title, let send):
                 Spacer()
-                Text(title).font(.system(size: 22, weight: .bold, design: .rounded))
+                Text(title).font(.system(size: 22, weight: .semibold))
                 Text("Sends \(send.label) to \(model.agent.name).").foregroundStyle(.secondary)
                 Spacer()
             default:
-                Text(model.agent.name).font(.system(size: 20, weight: .bold, design: .rounded))
+                Text(model.agent.name).font(.system(size: 20, weight: .semibold))
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(spacing: 4) {
