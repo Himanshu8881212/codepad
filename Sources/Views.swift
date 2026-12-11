@@ -190,13 +190,10 @@ struct MenuBarView: View {
             if let text = updateText { update(text).wraps() }
 
             section("Default agent") {
-                VStack(alignment: .leading, spacing: 7) {
-                    Picker("Default agent", selection: $model.agentID) {
-                        ForEach(Agent.all) { Text($0.name).tag($0.id) }
-                    }.pickerStyle(.segmented).labelsHidden().controlSize(.small)
-                    Text("Used when the terminal doesn't say which agent it runs")
-                        .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                }.padding(.vertical, 10)
+                Picker("Default agent", selection: $model.agentID) {
+                    ForEach(Agent.all) { Text($0.name).tag($0.id) }
+                }.pickerStyle(.segmented).labelsHidden().controlSize(.small).padding(.vertical, 10)
+                    .help("Used when the terminal doesn't say which agent it runs")
             }.frame(width: 330)   // the one row that sets the panel's width, as wide as VoicePad's
 
             section("Controls") {
@@ -211,7 +208,7 @@ struct MenuBarView: View {
                 }.buttonStyle(.plain).noFocusRing()
                 if model.showControls {
                     divider
-                    ScrollView { Mapping(model: model, agent: model.agent).padding(.vertical, 12) }.frame(height: 240)
+                    ScrollView { Mapping(model: model, agent: model.agent).padding(.vertical, 12) }.frame(height: 190)
                     divider
                     HStack {
                         Spacer()
@@ -222,15 +219,15 @@ struct MenuBarView: View {
             }.wraps()
 
             if !model.showControls { section("General") {
-                row("CodePad on", model.paused ? "Paused: the controller does nothing" : nil) {
+                row("CodePad on") {
                     Toggle("", isOn: Binding(get: { !model.paused }, set: { model.setPaused(!$0) })).labelsHidden()
                 }
                 divider
-                row("Keep controller awake", "A faint buzz when idle, so it never switches off") { Toggle("", isOn: $model.keepAwake).labelsHidden() }
+                row("Keep controller awake", "A faint buzz when idle") { Toggle("", isOn: $model.keepAwake).labelsHidden() }
                 divider
                 row("Open at login") { Toggle("", isOn: Binding(get: { model.loginEnabled }, set: { model.setLogin($0) })).labelsHidden() }
                 divider
-                row("Auto-update", "Checks GitHub for new releases. Nothing else goes online") { Toggle("", isOn: $model.autoUpdate).labelsHidden() }
+                row("Auto-update", "Only checks GitHub releases") { Toggle("", isOn: $model.autoUpdate).labelsHidden() }
             }.wraps() }   // hidden while the controls list is open, so the panel fits a 13" screen
 
             HStack(alignment: .firstTextBaseline) {
@@ -322,10 +319,10 @@ struct MenuBarView: View {
         HStack {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: 13))
-                if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true) }
+                if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1) }
             }
             Spacer(minLength: 12); control()
-        }.frame(minHeight: 36).padding(.vertical, detail == nil ? 0 : 6)
+        }.frame(maxWidth: .infinity, minHeight: 36).padding(.vertical, detail == nil ? 0 : 6)
     }
     private var divider: some View { Rectangle().fill(.primary.opacity(0.07)).frame(height: 1) }
 
