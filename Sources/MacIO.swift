@@ -77,6 +77,9 @@ enum Front {
     /// Frontmost terminal-like app and its focused window title, or nil.
     static func terminal() -> (app: NSRunningApplication, title: String)? {
         guard let app = NSWorkspace.shared.frontmostApplication, Terminals.all.contains(app.bundleIdentifier ?? "") else { return nil }
+        // Any AX call from an app without Accessibility makes macOS show its permission dialog,
+        // and this runs four times a second: ask only once trusted, or the dialog doubles up.
+        guard AXIsProcessTrusted() else { return (app, "") }
         var window: CFTypeRef?, title: CFTypeRef?
         let ax = AXUIElementCreateApplication(app.processIdentifier)
         if AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute as CFString, &window) == .success, let w = window,
