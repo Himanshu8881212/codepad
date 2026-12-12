@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refresh()
         model.updater.installWhenReady = CommandLine.arguments.contains("--update-now")
         if model.autoUpdate { model.updater.start() }
+        if model.onboarded && !model.loginEnabled { model.setLogin(true) }   // always opens at login; no switch
         if CommandLine.arguments.contains("--customize") { showEditor() }   // open CodePad.app --args --customize
         else if !model.onboarded { showOnboarding() } else if !model.permission { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.openPopover() } }
     }

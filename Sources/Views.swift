@@ -218,18 +218,6 @@ struct MenuBarView: View {
                 }
             }.wraps()
 
-            if !model.showControls { section("General") {
-                row("CodePad on") {
-                    Toggle("", isOn: Binding(get: { !model.paused }, set: { model.setPaused(!$0) })).labelsHidden()
-                }
-                divider
-                row("Keep controller awake", "A faint buzz when idle") { Toggle("", isOn: $model.keepAwake).labelsHidden() }
-                divider
-                row("Open at login") { Toggle("", isOn: Binding(get: { model.loginEnabled }, set: { model.setLogin($0) })).labelsHidden() }
-                divider
-                row("Auto-update", "Only checks GitHub releases") { Toggle("", isOn: $model.autoUpdate).labelsHidden() }
-            }.wraps() }   // hidden while the controls list is open, so the panel fits a 13" screen
-
             HStack(alignment: .firstTextBaseline) {
                 Text("On device · Phonon-2 by Fermion Research (CC BY 4.0), from NVIDIA Parakeet TDT 0.6B v3")
                     .font(.system(size: 10)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
