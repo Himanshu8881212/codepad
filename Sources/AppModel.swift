@@ -20,12 +20,12 @@ final class AppModel: ObservableObject {
     @Published var voiceState = Voice.State.loading
     @Published var step = 0             // onboarding page
     @Published var showControls = false // popover: controls list expanded
-    @Published var keepAwake = UserDefaults.standard.object(forKey: "keepAwake") as? Bool ?? true {
+    @Published var keepAwake = true {   // no switch: always on
         didSet { UserDefaults.standard.set(keepAwake, forKey: "keepAwake"); if keepAwake, let p = pad { nudge.send(p) } }   // feel it once when turned on
     }
     @Published var loginEnabled = SMAppService.mainApp.status == .enabled
     @Published var update = Updater.State.idle
-    @Published var autoUpdate = UserDefaults.standard.object(forKey: "autoUpdate") as? Bool ?? true {
+    @Published var autoUpdate = true {   // no switch: always on
         didSet { UserDefaults.standard.set(autoUpdate, forKey: "autoUpdate"); if autoUpdate { updater.start() } else { updater.stop() } }
     }
     let updater = Updater()
