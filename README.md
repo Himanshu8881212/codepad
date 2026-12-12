@@ -114,7 +114,7 @@ Buttons: `X Y up down left right RT LB RB LS RS`. Agents: `claude codex opencode
 Hold **LT / L2** and speak; release and the text is typed into the agent. Press **A** right away and it submits as soon as the text is in. Double-tap for hands-free, tap again to stop. The microphone is on only while you talk.
 
 ## Privacy & security
-- **One network call: updates.** With **Auto-update** on (the default), CodePad asks GitHub for the latest release a few times a day and downloads it when it's newer. The request carries nothing about you or your work. Turn it off in the menu bar and CodePad makes no network connections at all. No analytics, no telemetry.
+- **One network call: updates.** CodePad asks GitHub for the latest release a few times a day and downloads it when it's newer. The request carries nothing about you or your work. No analytics, no telemetry.
 - **Voice stays on device.** Audio is captured only while the trigger is held and transcribed locally by Phonon-2.
 - **Two permissions only:** Accessibility (to type keys into your terminal) and Microphone. It only acts when a supported terminal is the front window.
 - **Open source.** Every keystroke CodePad can send is listed in [`Sources/InputCore.swift`](Sources/InputCore.swift). Build it yourself in one command.
