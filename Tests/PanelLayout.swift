@@ -23,7 +23,8 @@ import SwiftUI
             model.voiceState = voice; model.showControls = controls; model.agentID = agent.id; model.update = update
             model.frontAgent = permission ? agent : nil
             var reported = CGSize.zero
-            let host = NSHostingView(rootView: MenuBarView(model: model) { reported = $0 })
+            let host = NSHostingView(rootView: MenuBarView(model: model) { reported = $0 }.background(Color(white: 0.16)))
+            host.appearance = NSAppearance(named: .darkAqua)
             host.sizingOptions = [.intrinsicContentSize]
             let size = host.fittingSize
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
