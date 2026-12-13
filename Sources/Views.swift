@@ -145,56 +145,23 @@ struct Onboarding: View {
 
 // MARK: - Menu bar popover
 
-/// A leading-aligned column as wide as its widest control. Rows marked `.wraps()` (prose, status text) never set
-/// the width: they get the column's width and wrap or truncate inside it. So the panel fits its content in every
-/// state, with no hard-coded width to overflow and get clipped.
-struct PanelStack: Layout {
-    var spacing: CGFloat
-    private struct Wraps: LayoutValueKey { static let defaultValue = false }
-    private func width(_ views: Subviews) -> CGFloat {
-        views.filter { !$0[Wraps.self] }.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
-    }
-    private func heights(_ views: Subviews, _ w: CGFloat) -> [CGFloat] {
-        views.map { v in
-            let h = v.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
-            return v[Wraps.self] ? h : min(h, v.sizeThatFits(.unspecified).height)
-        }
-    }
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let w = width(subviews), hs = heights(subviews, w)
-        return CGSize(width: w, height: hs.reduce(0, +) + spacing * CGFloat(max(hs.count - 1, 0)))
-    }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for (v, h) in zip(subviews, heights(subviews, bounds.width)) {
-            v.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: h))
-            y += h + spacing
-        }
-    }
-    static func wraps<V: View>(_ v: V) -> some View { v.layoutValue(key: Wraps.self, value: true) }
-}
-extension View {
-    /// Inside a PanelStack: take the column's width (wrap prose) instead of widening it.
-    func wraps() -> some View { PanelStack.wraps(fixedSize(horizontal: false, vertical: true)) }
-}
-
 struct MenuBarView: View {
     @ObservedObject var model: AppModel
     var resized: (CGSize) -> Void = { _ in }
     var body: some View {
-        PanelStack(spacing: 14) {
-            header.wraps()   // status text changes with state; it must not change the width
-            if !model.permission { fix("Keyboard access", "Needed to press keys in your terminal", model.requestAccessibility).wraps() }
-            if !model.micAllowed { fix("Microphone", "Needed to hear you", model.requestMic).wraps() }
-            devices.wraps()
-            if let text = updateText { update(text).wraps() }
+        VStack(alignment: .leading, spacing: 14) {
+            header
+            if !model.permission { fix("Keyboard access", "Needed to press keys in your terminal", model.requestAccessibility) }
+            if !model.micAllowed { fix("Microphone", "Needed to hear you", model.requestMic) }
+            devices
+            if let text = updateText { update(text) }
 
             section("Default agent") {
                 Picker("Default agent", selection: $model.agentID) {
                     ForEach(Agent.all) { Text($0.name).tag($0.id) }
                 }.pickerStyle(.segmented).labelsHidden().controlSize(.small).padding(.vertical, 10)
                     .help("Used when the terminal doesn't say which agent it runs")
-            }.frame(width: 330)   // the one row that sets the panel's width, as wide as VoicePad's
+            }
 
             section("Controls") {
                 Button { model.showControls.toggle() } label: {
@@ -208,7 +175,7 @@ struct MenuBarView: View {
                 }.buttonStyle(.plain).noFocusRing()
                 if model.showControls {
                     divider
-                    ScrollView { Mapping(model: model, agent: model.agent).padding(.vertical, 12) }.frame(height: 190)
+                    ScrollView { Mapping(model: model, agent: model.agent).padding(.vertical, 12) }.frame(height: 160)
                     divider
                     HStack {
                         Spacer()
@@ -216,18 +183,18 @@ struct MenuBarView: View {
                             .glassButton().controlSize(.small)
                     }.padding(.vertical, 10)
                 }
-            }.wraps()
+            }
 
             HStack(alignment: .firstTextBaseline) {
                 Text("On device · Phonon-2 by Fermion Research (CC BY 4.0), from NVIDIA Parakeet TDT 0.6B v3")
                     .font(.system(size: 10)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 Button("Quit") { NSApp.terminate(nil) }.glassButton().controlSize(.small).keyboardShortcut("q")
-            }.wraps()
+            }
         }
         .toggleStyle(.switch).controlSize(.small)
-        .padding(18)
-        .fixedSize()
+        .padding(18).frame(width: 360)   // VoicePad's column, a little wider for four agent names
+        .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { resized($0) }
     }
 
@@ -271,7 +238,7 @@ struct MenuBarView: View {
                 .shadow(color: .black.opacity(0.12), radius: 0.5, y: 1)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13, weight: .semibold))
-                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).help(detail)
+                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
             Circle().fill(ok ? Color.green : Color.secondary.opacity(0.4)).frame(width: 6, height: 6)
@@ -331,6 +298,7 @@ struct MenuBarView: View {
     private var headline: String {
         if model.paused { return "Paused" }
         if !model.permission || !model.micAllowed { return "Needs access" }
+        if model.controller == nil { return "No controller" }
         if let a = model.frontAgent { return "\(a.name) · ready" }
         return model.status == "Ready" ? "Ready" : model.status
     }
